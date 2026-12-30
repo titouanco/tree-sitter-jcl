@@ -1,4 +1,4 @@
-module github.com/titouanco/tree-sitter-jcl
+module github.com/titouanco/tree-sitter-jcl-1
 
 go 1.23
 

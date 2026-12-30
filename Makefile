@@ -1,5 +1,5 @@
 LANGUAGE_NAME := tree-sitter-jcl
-HOMEPAGE_URL := https://github.com/titouanco/tree-sitter-jcl
+HOMEPAGE_URL := https://github.com/titouanco/tree-sitter-jcl-1
 VERSION := 0.1.0
 DESCRIPTION := z/OS JCL grammar for tree-sitter
 

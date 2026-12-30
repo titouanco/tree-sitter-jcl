@@ -5,18 +5,11 @@ this repository.
 
 ## Install as a dev extension
 
-Zed needs Rust installed through `rustup`.
+Zed needs Rust installed through `rustup`, and `git` must be able to fetch this
+repository over HTTPS.
 
-This repository uses SHA-256 commit IDs, which Zed's own `git init` and
-`git fetch` do not handle by default. Clone the grammar where Zed expects it,
-from the root of this repository:
-
-```sh
-git clone https://github.com/titouanco/tree-sitter-jcl zed-jcl/grammars/jcl
-```
-
-Then run `zed: install dev extension` in Zed and choose the `zed-jcl` folder. In
-case of trouble, see `zed: open log`.
+Run `zed: install dev extension` in Zed and choose the `zed-jcl` folder. In case
+of trouble, see `zed: open log`.
 
 ## Settings
 

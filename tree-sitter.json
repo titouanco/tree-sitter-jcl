@@ -17,7 +17,7 @@
     "version": "0.1.0",
     "license": "MIT",
     "description": "z/OS JCL grammar for tree-sitter",
-    "links": { "repository": "https://github.com/titouanco/tree-sitter-jcl" }
+    "links": { "repository": "https://github.com/titouanco/tree-sitter-jcl-1" }
   },
   "bindings": {
     "c": true, "go": true, "python": true,
