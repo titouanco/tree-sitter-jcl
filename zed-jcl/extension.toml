@@ -1,0 +1,11 @@
+id = "jcl"
+name = "JCL"
+version = "0.0.1"
+schema_version = 1
+authors = ["titouanco"]
+description = "z/OS JCL support"
+repository = "https://github.com/titouanco/tree-sitter-jcl"
+
+[grammars.jcl]
+repository = "https://github.com/titouanco/tree-sitter-jcl"
+rev = "2a61abd20998bf7ee0c60592c59b4ad2a4e5f9038424ae2180f70459c42a90e6"

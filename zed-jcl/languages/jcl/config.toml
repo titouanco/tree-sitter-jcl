@@ -1,0 +1,5 @@
+name = "JCL"
+grammar = "jcl"
+path_suffixes = ["jcl", "jclproc", "JCL"]
+first_line_pattern = '^//[A-Z0-9@#$]+ +(JOB|PROC)( |$)'
+line_comments = ["//*"]

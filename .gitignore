@@ -46,3 +46,7 @@ zig-out/
 *.tgz
 *.zip
 *.jar
+
+# Built by Zed
+/zed-jcl/grammars/
+/zed-jcl/extension.wasm

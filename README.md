@@ -60,6 +60,10 @@ columns.
 Go does not notice changes to the C sources (they are included from outside the
 package), so force a rebuild when testing the binding: `go test -a ./...`.
 
+## Use in Zed
+
+See [zed-jcl](zed-jcl/README.md).
+
 ## Use from Go
 
 ```go
