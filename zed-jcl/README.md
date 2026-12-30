@@ -16,13 +16,17 @@ of trouble, see `zed: open log`.
 ```json
 "languages": {
   "JCL": {
-    "wrap_guides": [71, 80],
+    "wrap_guides": [11, 15, 71, 80],
     "hard_tabs": false,
     "format_on_save": "off",
     "remove_trailing_whitespace_on_save": false
   }
 }
 ```
+
+Each guide is drawn after the given column: 11 is just before column 12, where
+operations usually start, 15 just before column 16, 71 at the end of the
+statement area, and 80 at the end of the card.
 
 ## Updating the grammar
 
