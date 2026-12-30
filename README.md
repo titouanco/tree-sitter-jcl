@@ -64,6 +64,10 @@ package), so force a rebuild when testing the binding: `go test -a ./...`.
 
 See [zed-jcl](zed-jcl/README.md).
 
+## Use in maki
+
+See [maki-jcl](maki-jcl/README.md).
+
 ## Use from Go
 
 ```go
