@@ -1,0 +1,474 @@
+====================
+Simple directives
+====================
+//*%OPC SCAN
+//*%OPC NOP   a comment
+//*>OPC SCAN
+//*%OPC END   ACTION=INCLUDE
+
+---
+
+(source_file
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (inline_comment))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word)))))
+
+====================
+BEGIN, END and FETCH
+====================
+//*%OPC BEGIN ACTION=INCLUDE,COMP=(&DEP..NE.13)
+//*%OPC END ACTION=INCLUDE
+//*%OPC FETCH MEMBER=EFIJAF01
+
+---
+
+(source_file
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (comp_parameter
+        (parameter_name)
+        (opc_comparison
+          (symbol
+            (symbol_name))
+          (opc_operator)
+          (number)))))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word)))))
+
+====================
+Continued directives
+====================
+//*%OPC FETCH,
+//*%OPC MEMBER=JCL1,
+//*%OPC COMP=(&DAY..EQ.1)
+//*%OPC BEGIN ACTION=INCLUDE,
+//*%OPC       COMP=((&APPL..EQ.(APPL1,APPL2,APPL3)),
+//*%OPC             (&DAY..NE.(1,3,5)))
+
+---
+
+(source_file
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (opc_marker)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (opc_marker)
+      (comp_parameter
+        (parameter_name)
+        (opc_comparison
+          (symbol
+            (symbol_name))
+          (opc_operator)
+          (number)))))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (opc_marker)
+      (comp_parameter
+        (parameter_name)
+        (opc_comparison
+          (symbol
+            (symbol_name))
+          (opc_operator)
+          (parameter_list
+            (word)
+            (word)
+            (word)))
+        (opc_marker)
+        (opc_comparison
+          (symbol
+            (symbol_name))
+          (opc_operator)
+          (parameter_list
+            (number)
+            (number)
+            (number)))))))
+
+====================
+Comparisons with literals and search characters
+====================
+//*%OPC BEGIN ACTION=INCLUDE,
+//*%OPC       COMP=(&MYVAR..EQ.(TSO199,TSO2%%.,&VALUE1.*))
+//*%OPC BEGIN ACTION=INCLUDE,COMP=(A.B&X..C.GE.D.E)
+
+---
+
+(source_file
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (opc_marker)
+      (comp_parameter
+        (parameter_name)
+        (opc_comparison
+          (symbol
+            (symbol_name))
+          (opc_operator)
+          (parameter_list
+            (word)
+            (word)
+            (concatenation
+              (symbol
+                (symbol_name))
+              (asterisk)))))))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (comp_parameter
+        (parameter_name)
+        (opc_comparison
+          (concatenation
+            (word)
+            (symbol
+              (symbol_name))
+            (word))
+          (opc_operator)
+          (word))))))
+
+====================
+SETFORM and SETVAR
+====================
+//*%OPC SETFORM OCDATE=(ACCURATE DATE CCYY/MM DD)
+//*%OPC SETVAR TDATE=(OCDATE + 1CD),PHASE=SUBMIT
+//*%OPC SETVAR TVAR=SUBSTR(&VAR1,2,4)
+//*%OPC SETVAR TZ=(&TX+&TY)
+//*%OPC SETVAR T3=('&T1 &T2 TEXT')
+
+---
+
+(source_file
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (opc_format))))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (opc_expression
+          (word)
+          (arithmetic_operator)
+          (word)))
+      (keyword_parameter
+        (parameter_name)
+        (word))))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (opc_function
+          (word)
+          (parameter_list
+            (symbol
+              (symbol_name))
+            (number)
+            (number))))))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (opc_expression
+          (symbol
+            (symbol_name))
+          (arithmetic_operator)
+          (symbol
+            (symbol_name))))))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (opc_expression
+          (string
+            (symbol
+              (symbol_name))
+            (string_content)
+            (symbol
+              (symbol_name))
+            (string_content)))))))
+
+====================
+SEARCH, TABLE and RECOVER
+====================
+//*%OPC SEARCH NAME=(GLOBAL,TABLE1)
+//*%OPC TABLE NAME=TABLE1
+//*%OPC RECOVER JOBCODE=(*,16-4095),RESTART=N,
+//*%OPC   DELSTEP=SAX80-SAX91,TIME=&RTIME.
+//*%OPC RECOVER
+
+---
+
+(source_file
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (parameter_list
+          (word)
+          (word)))))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (parameter_list
+          (asterisk)
+          (word)))
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (opc_marker)
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (keyword_parameter
+        (parameter_name)
+        (symbol
+          (symbol_name)))))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)))
+
+====================
+Unknown directives are comments
+====================
+//*%OPC
+//*%OPC UNKNOWN X=(
+//*%OPCSCAN
+//*%OPC SCANNER
+//* OPC SCAN
+
+---
+
+(source_file
+  (comment_statement
+    (comment))
+  (comment_statement
+    (comment))
+  (comment_statement
+    (comment))
+  (comment_statement
+    (comment))
+  (comment_statement
+    (comment)))
+
+====================
+Directive between continuation cards
+====================
+//S EXEC PGM=X,
+//*%OPC BEGIN ACTION=INCLUDE
+//  PARM=A
+
+---
+
+(source_file
+  (exec_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (opc_directive
+        (opc_marker)
+        (opc_directive_name)
+        (parameters
+          (keyword_parameter
+            (parameter_name)
+            (word))))
+      (keyword_parameter
+        (parameter_name)
+        (word)))))
+
+====================
+Directives within in-stream data
+====================
+//I DD *
+one
+//*%OPC BEGIN ACTION=INCLUDE,
+//*%OPC COMP=(&A..EQ.1)
+two
+//*%OPC END ACTION=INCLUDE
+/*
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (asterisk))
+    (instream_data)
+    (opc_directive
+      (opc_marker)
+      (opc_directive_name)
+      (parameters
+        (keyword_parameter
+          (parameter_name)
+          (word))
+        (opc_marker)
+        (comp_parameter
+          (parameter_name)
+          (opc_comparison
+            (symbol
+              (symbol_name))
+            (opc_operator)
+            (number)))))
+    (instream_data)
+    (opc_directive
+      (opc_marker)
+      (opc_directive_name)
+      (parameters
+        (keyword_parameter
+          (parameter_name)
+          (word))))
+    (delimiter)))
+
+====================
+Directives within DD DATA and DLM data
+====================
+//I DD DATA
+//A JOB
+//*%OPC SCAN
+//B JOB
+//*%OPC BAD
+/*
+//I DD DATA,DLM=$$
+//*%OPC SCAN
+$$
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters)
+    (instream_data)
+    (opc_directive
+      (opc_marker)
+      (opc_directive_name))
+    (instream_data)
+    (delimiter))
+  (dd_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (delimiter_value)))
+    (opc_directive
+      (opc_marker)
+      (opc_directive_name))
+    (delimiter)))
+
+====================
+Directives after in-stream data belong to the next statement
+====================
+//I DD *
+one
+//*%OPC BEGIN ACTION=INCLUDE
+//*%OPC SCAN
+//S EXEC A
+//I DD *
+one
+//*%OPC SCAN
+/*JOBPARM A
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (asterisk))
+    (instream_data))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name))
+  (exec_statement
+    (name)
+    (parameters
+      (word)))
+  (dd_statement
+    (name)
+    (parameters
+      (asterisk))
+    (instream_data))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name))
+  (jes2_statement
+    (jes2_operation)
+    (jes2_parameters)))

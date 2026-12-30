@@ -14,6 +14,10 @@
   temporary data sets (`&&TEMP`).
 - **Conditions.** `IF` expressions as a tree, with operator precedence.
 - **JES2** control statements (`/*JOBPARM`, ...).
+- **Job scheduler directives.** `//*%OPC` lines (IBM Z Workload Scheduler, HCL
+  Workload Automation for Z, formerly OPC and TWS) give `opc_directive` nodes,
+  with their parameters and `COMP=` comparisons. Unknown directives stay
+  comments, as for the scheduler.
 - **French code pages.** In 297/1147, `$ # @` display as `$ £ à`, and `| ¬` as
   `! ^`. Both forms are accepted.
 
@@ -31,7 +35,14 @@
 - In conditions, `NOT` is evaluated first, then comparisons, then `AND` and `OR`,
   which have the same priority and go from left to right.
 
-These follow the z/OS 3.2 *MVS JCL Reference*.
+- In-stream data goes on after an `//*%OPC` directive if more data follows it:
+  the data becomes several `instream_data` nodes in one `dd_statement`. This
+  reads the job as written for the scheduler. Directives stay in the submitted
+  job as comments, though, and JES ends `DD *` data at any `//`, unlike
+  `DD DATA`.
+- `%VAR` and `?VAR` scheduler variables are not recognized; they are plain text.
+
+Except for the directives, these follow the z/OS 3.2 *MVS JCL Reference*.
 
 ## Development
 

@@ -60,6 +60,14 @@
 ((condition_name) @variable.builtin
   (#match? @variable.builtin "^(.*\\.)?(RC|ABEND|ABENDCC|RUN)$"))
 
+; Job scheduler directives (//*%OPC)
+(opc_marker) @keyword.directive
+(opc_directive_name) @keyword.directive
+(opc_operator) @keyword.operator
+(arithmetic_operator) @operator
+(opc_format) @string.special
+(opc_function name: (word) @function.builtin)
+
 (logical_operator) @keyword.operator
 (comparison_operator) @operator
 "=" @operator

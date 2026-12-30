@@ -107,6 +107,20 @@ export default grammar({
     $._not,
     $.comparison_operator,
     $._then,
+    $._opc_start,
+    $._opc_start_instream, // directive among in-stream data, which goes on after it
+    $._opc_continuation,
+    $._opc_comma_continued,
+    $._opc_name,
+    $._opc_name_bare,
+    $._opc_name_setform,
+    $._opc_name_setvar,
+    $._opc_comp,
+    $._opc_literal,
+    $.opc_operator,
+    $._opc_term,
+    $.arithmetic_operator,
+    $.opc_format,
     $._error_sentinel,
   ],
 
@@ -130,6 +144,7 @@ export default grammar({
       $.operator_command,
       $.null_statement,
       $.comment_statement,
+      $.opc_directive,
       $.delimiter_statement,
       $.jes2_statement,
       $.jes2_xmit_statement,
@@ -179,9 +194,15 @@ export default grammar({
     )),
 
     _instream_body: $ => prec.right(choice(
-      seq(field('data', $.instream_data), optional($._closing_delimiter)),
+      seq($._instream_part, repeat($._instream_part), optional($._closing_delimiter)),
       $._closing_delimiter,
     )),
+
+    // Scheduler directives may select parts of the data.
+    _instream_part: $ => choice(
+      field('data', $.instream_data),
+      alias($._instream_opc_directive, $.opc_directive),
+    ),
 
     _closing_delimiter: $ => seq(field('delimiter', $.delimiter), $._after_delimiter),
 
@@ -225,6 +246,7 @@ export default grammar({
     // Records outside any DD * / DD DATA: the system generates //SYSIN DD *.
     implicit_sysin: $ => prec.right(seq(
       field('data', $.instream_data),
+      repeat($._instream_part),
       optional($._closing_delimiter),
     )),
 
@@ -246,7 +268,7 @@ export default grammar({
 
     _next_card: $ => seq(
       $._end_of_line,
-      repeat($.comment_statement),
+      repeat(choice($.comment_statement, $.opc_directive)),
       alias($._continuation_start, '//'),
       $._blank,
     ),
@@ -399,6 +421,150 @@ export default grammar({
         $.symbol,
       ),
       optional($._gap),
+    ),
+
+    // ---- job scheduler directives: //*%OPC ... ----
+    //
+    // Comments for z/OS, but processed by IBM Z Workload Scheduler / HCL Workload
+    // Automation for Z (formerly OPC, TWS) before it submits the job. Lines with
+    // an unknown directive are ignored by the scheduler, and are comments here.
+
+    opc_directive: $ => seq(alias($._opc_start, $.opc_marker), $._opc_body),
+
+    _instream_opc_directive: $ => seq(alias($._opc_start_instream, $.opc_marker), $._opc_body),
+
+    _opc_body: $ => seq(
+      $._blank,
+      choice(
+        field('directive', alias($._opc_name_bare, $.opc_directive_name)), // SCAN, NOP
+        seq(
+          field('directive', alias($._opc_name, $.opc_directive_name)),
+          optional(seq(
+            choice($._blank, $._opc_separator),
+            field('parameters', alias($._opc_parameters, $.parameters)),
+          )),
+        ),
+        seq(
+          field('directive', alias($._opc_name_setform, $.opc_directive_name)),
+          $._blank,
+          field('parameters', alias($._opc_setform_parameters, $.parameters)),
+        ),
+        seq(
+          field('directive', alias($._opc_name_setvar, $.opc_directive_name)),
+          $._blank,
+          field('parameters', alias($._opc_setvar_parameters, $.parameters)),
+        ),
+      ),
+      optional($.inline_comment),
+      $._end_of_line,
+    ),
+
+    _opc_separator: $ => choice(
+      alias($._comma, ','),
+      seq(
+        alias($._opc_comma_continued, ','),
+        optional($.inline_comment),
+        $._end_of_line,
+        alias($._opc_continuation, $.opc_marker),
+        $._blank,
+      ),
+    ),
+
+    _opc_parameters: $ => seq(
+      $._opc_parameter,
+      repeat(seq($._opc_separator, $._opc_parameter)),
+    ),
+
+    _opc_parameter: $ => choice(
+      alias($.opc_keyword_parameter, $.keyword_parameter),
+      $.comp_parameter,
+    ),
+
+    opc_keyword_parameter: $ => seq(
+      field('name', $.parameter_name),
+      equals($),
+      field('value', $._opc_value),
+    ),
+
+    _opc_value: $ => choice(
+      $._atom,
+      $.concatenation,
+      alias($.opc_list, $.parameter_list),
+    ),
+
+    opc_list: $ => seq(
+      open($),
+      $._opc_value,
+      repeat(seq($._opc_separator, $._opc_value)),
+      close($),
+    ),
+
+    // COMP=(&A..EQ.1) or COMP=((&A..EQ.1),(&B..NE.(X,Y)))
+    comp_parameter: $ => seq(
+      field('name', alias($._opc_comp, $.parameter_name)),
+      equals($),
+      open($),
+      choice(
+        $.opc_comparison,
+        seq($._opc_nested_comparison, repeat(seq($._opc_separator, $._opc_nested_comparison))),
+      ),
+      close($),
+    ),
+
+    _opc_nested_comparison: $ => seq(open($), $.opc_comparison, close($)),
+
+    opc_comparison: $ => seq(
+      field('left', choice(
+        $._opc_comparand,
+        alias($.opc_comparand_concatenation, $.concatenation),
+      )),
+      field('operator', $.opc_operator),
+      field('right', $._opc_value),
+    ),
+
+    _opc_comparand: $ => choice(alias($._opc_literal, $.word), $.symbol),
+
+    opc_comparand_concatenation: $ => seq($._opc_comparand, repeat1($._opc_comparand)),
+
+    // SETFORM OCDATE=(YY/MM/DD)
+    _opc_setform_parameters: $ => alias($.opc_setform_parameter, $.keyword_parameter),
+
+    opc_setform_parameter: $ => seq(
+      field('name', $.parameter_name),
+      equals($),
+      open($),
+      field('value', $.opc_format),
+      close($),
+    ),
+
+    // SETVAR TVAR=(OCDATE + 1CD), TVAR=SUBSTR(&X,1,2), TVAR=('&A &B')
+    _opc_setvar_parameters: $ => seq(
+      alias($.opc_setvar_parameter, $.keyword_parameter),
+      repeat(seq($._opc_separator, alias($.opc_keyword_parameter, $.keyword_parameter))),
+    ),
+
+    opc_setvar_parameter: $ => seq(
+      field('name', $.parameter_name),
+      equals($),
+      field('value', choice($.opc_expression, $.opc_function)),
+    ),
+
+    opc_expression: $ => seq(
+      open($),
+      repeat1(choice(
+        alias($._opc_term, $.word),
+        $.number,
+        $.symbol,
+        $.string,
+        $.arithmetic_operator,
+        $._blank,
+      )),
+      close($),
+    ),
+
+    opc_function: $ => seq(
+      field('name', $.word),
+      field('arguments', alias($.opc_list, $.parameter_list)),
     ),
 
     // £ and à are $-like national characters in the French code pages 297/1147.

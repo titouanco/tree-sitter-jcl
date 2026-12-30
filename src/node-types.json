@@ -112,6 +112,10 @@
         "named": true
       },
       {
+        "type": "opc_directive",
+        "named": true
+      },
+      {
         "type": "operator_command",
         "named": true
       },
@@ -258,6 +262,10 @@
             "named": true
           },
           {
+            "type": "opc_directive",
+            "named": true
+          },
+          {
             "type": "parenthesized_expression",
             "named": true
           },
@@ -314,6 +322,10 @@
             "named": true
           },
           {
+            "type": "opc_directive",
+            "named": true
+          },
+          {
             "type": "parenthesized_expression",
             "named": true
           },
@@ -334,6 +346,10 @@
       "types": [
         {
           "type": "comment_statement",
+          "named": true
+        },
+        {
+          "type": "opc_directive",
           "named": true
         },
         {
@@ -439,6 +455,44 @@
     }
   },
   {
+    "type": "comp_parameter",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "parameter_name",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "inline_comment",
+          "named": true
+        },
+        {
+          "type": "opc_comparison",
+          "named": true
+        },
+        {
+          "type": "opc_marker",
+          "named": true
+        },
+        {
+          "type": "sequence_field",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "concatenation",
     "named": true,
     "fields": {},
@@ -522,7 +576,7 @@
     "named": true,
     "fields": {
       "data": {
-        "multiple": false,
+        "multiple": true,
         "required": false,
         "types": [
           {
@@ -568,6 +622,10 @@
       "types": [
         {
           "type": "inline_comment",
+          "named": true
+        },
+        {
+          "type": "opc_directive",
           "named": true
         },
         {
@@ -903,6 +961,10 @@
             "named": true
           },
           {
+            "type": "opc_directive",
+            "named": true
+          },
+          {
             "type": "parenthesized_expression",
             "named": true
           },
@@ -940,6 +1002,10 @@
           "named": true
         },
         {
+          "type": "opc_directive",
+          "named": true
+        },
+        {
           "type": "sequence_field",
           "named": true
         }
@@ -951,7 +1017,7 @@
     "named": true,
     "fields": {
       "data": {
-        "multiple": false,
+        "multiple": true,
         "required": true,
         "types": [
           {
@@ -977,6 +1043,10 @@
       "types": [
         {
           "type": "inline_comment",
+          "named": true
+        },
+        {
+          "type": "opc_directive",
           "named": true
         },
         {
@@ -1107,7 +1177,7 @@
     "named": true,
     "fields": {
       "data": {
-        "multiple": false,
+        "multiple": true,
         "required": false,
         "types": [
           {
@@ -1193,6 +1263,10 @@
         },
         {
           "type": "keyword_parameter",
+          "named": true
+        },
+        {
+          "type": "opc_directive",
           "named": true
         },
         {
@@ -1369,6 +1443,18 @@
             "named": true
           },
           {
+            "type": "opc_expression",
+            "named": true
+          },
+          {
+            "type": "opc_format",
+            "named": true
+          },
+          {
+            "type": "opc_function",
+            "named": true
+          },
+          {
             "type": "parameter_list",
             "named": true
           },
@@ -1507,6 +1593,10 @@
             "named": true
           },
           {
+            "type": "opc_directive",
+            "named": true
+          },
+          {
             "type": "parenthesized_expression",
             "named": true
           },
@@ -1537,6 +1627,10 @@
       "types": [
         {
           "type": "comment_statement",
+          "named": true
+        },
+        {
+          "type": "opc_directive",
           "named": true
         },
         {
@@ -1599,6 +1693,183 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "opc_comparison",
+    "named": true,
+    "fields": {
+      "left": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "concatenation",
+            "named": true
+          },
+          {
+            "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "word",
+            "named": true
+          }
+        ]
+      },
+      "operator": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "opc_operator",
+            "named": true
+          }
+        ]
+      },
+      "right": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "asterisk",
+            "named": true
+          },
+          {
+            "type": "backward_reference",
+            "named": true
+          },
+          {
+            "type": "concatenation",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "parameter_list",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temporary_dataset",
+            "named": true
+          },
+          {
+            "type": "word",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "opc_directive",
+    "named": true,
+    "fields": {
+      "directive": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "opc_directive_name",
+            "named": true
+          }
+        ]
+      },
+      "parameters": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "parameters",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "inline_comment",
+          "named": true
+        },
+        {
+          "type": "opc_marker",
+          "named": true
+        },
+        {
+          "type": "sequence_field",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "opc_expression",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "arithmetic_operator",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "symbol",
+          "named": true
+        },
+        {
+          "type": "word",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "opc_function",
+    "named": true,
+    "fields": {
+      "arguments": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "parameter_list",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "word",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -1732,6 +2003,14 @@
           "named": true
         },
         {
+          "type": "opc_directive",
+          "named": true
+        },
+        {
+          "type": "opc_marker",
+          "named": true
+        },
+        {
           "type": "parameter_list",
           "named": true
         },
@@ -1794,6 +2073,10 @@
           "named": true
         },
         {
+          "type": "comp_parameter",
+          "named": true
+        },
+        {
           "type": "concatenation",
           "named": true
         },
@@ -1811,6 +2094,14 @@
         },
         {
           "type": "number",
+          "named": true
+        },
+        {
+          "type": "opc_directive",
+          "named": true
+        },
+        {
+          "type": "opc_marker",
           "named": true
         },
         {
@@ -1866,6 +2157,10 @@
         },
         {
           "type": "number",
+          "named": true
+        },
+        {
+          "type": "opc_directive",
           "named": true
         },
         {
@@ -2143,7 +2438,7 @@
     "named": true,
     "fields": {
       "data": {
-        "multiple": false,
+        "multiple": true,
         "required": false,
         "types": [
           {
@@ -2189,6 +2484,10 @@
       "types": [
         {
           "type": "inline_comment",
+          "named": true
+        },
+        {
+          "type": "opc_directive",
           "named": true
         },
         {
@@ -2355,6 +2654,10 @@
     "named": false
   },
   {
+    "type": "arithmetic_operator",
+    "named": true
+  },
+  {
     "type": "asterisk",
     "named": true
   },
@@ -2416,6 +2719,22 @@
   },
   {
     "type": "number",
+    "named": true
+  },
+  {
+    "type": "opc_directive_name",
+    "named": true
+  },
+  {
+    "type": "opc_format",
+    "named": true
+  },
+  {
+    "type": "opc_marker",
+    "named": true
+  },
+  {
+    "type": "opc_operator",
     "named": true
   },
   {

@@ -62,6 +62,20 @@ enum TokenType {
   NOT,
   COMPARISON_OPERATOR,
   THEN,
+  OPC_START,
+  OPC_START_INSTREAM,
+  OPC_CONTINUATION,
+  OPC_COMMA_CONTINUED,
+  OPC_NAME,
+  OPC_NAME_BARE,
+  OPC_NAME_SETFORM,
+  OPC_NAME_SETVAR,
+  OPC_COMP,
+  OPC_LITERAL,
+  OPC_OPERATOR,
+  OPC_TERM,
+  ARITHMETIC_OPERATOR,
+  OPC_FORMAT,
   ERROR_SENTINEL,
 };
 
@@ -164,13 +178,12 @@ static bool continuation_follows(TSLexer *lexer) {
 }
 
 // Positioned at the start of a card. Comment cards may be interleaved.
-static bool next_card_continues(TSLexer *lexer, bool allow_comments) {
+static bool next_card_continues(TSLexer *lexer) {
   while (lexer->lookahead == '/') {
     advance(lexer);
     if (lexer->lookahead != '/') return false;
     advance(lexer);
     if (lexer->lookahead != '*') return continuation_follows(lexer);
-    if (!allow_comments) return false;
     advance_line(lexer);
   }
   return false;
@@ -178,54 +191,149 @@ static bool next_card_continues(TSLexer *lexer, bool allow_comments) {
 
 // ---- start of a card ----
 
-// Consume cards up to the one that ends the data. When that is the very first
-// card, sets *consumed: its leading '/' is read and the caller must go on.
-static bool scan_instream_data(Scanner *scanner, TSLexer *lexer, const bool *valid, bool *consumed) {
+enum Card {
+  CARD_OTHER,
+  CARD_SLASH_STAR,       // /*
+  CARD_STATEMENT,        // //
+  CARD_COMMENT,          // //*
+  CARD_OPC_DIRECTIVE,    // //*%OPC and a known directive
+  CARD_OPC_CONTINUATION, // //*%OPC and some other text
+};
+
+// Which token a directive name is, or ERROR_SENTINEL if it is unknown.
+static enum TokenType opc_name_type(const char *name) {
+  static const char *const NAMES[] = {"BEGIN", "END", "FETCH", "RECOVER", "SEARCH", "TABLE"};
+  if (strcmp(name, "SCAN") == 0 || strcmp(name, "NOP") == 0) return OPC_NAME_BARE;
+  if (strcmp(name, "SETFORM") == 0) return OPC_NAME_SETFORM;
+  if (strcmp(name, "SETVAR") == 0) return OPC_NAME_SETVAR;
+  for (unsigned i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
+    if (strcmp(name, NAMES[i]) == 0) return OPC_NAME;
+  }
+  return ERROR_SENTINEL;
+}
+
+static enum TokenType read_opc_name(TSLexer *lexer) {
+  char name[9] = "";
+  unsigned length = 0;
+  while (is_name_char(lexer->lookahead)) {
+    if (length < sizeof(name) - 1) {
+      name[length] = lexer->lookahead < 0x80 ? (char)lexer->lookahead : '?';
+      name[length + 1] = 0;
+    }
+    length++;
+    advance(lexer);
+  }
+  bool ended = at_line_end(lexer) || is_blank(lexer->lookahead) || lexer->lookahead == ',';
+  return ended && length < sizeof(name) ? opc_name_type(name) : ERROR_SENTINEL;
+}
+
+// Reads just enough of a card to tell what it is. With `mark`, the end of the
+// token is put after the characters that identify the card.
+static enum Card read_card(Scanner *scanner, TSLexer *lexer, bool slash_read, bool mark) {
+  if (!slash_read) {
+    if (lexer->lookahead != '/') return CARD_OTHER;
+    advance(lexer);
+  }
+  if (lexer->lookahead == '*') {
+    advance(lexer);
+    if (mark) mark_end(scanner, lexer);
+    return CARD_SLASH_STAR;
+  }
+  if (lexer->lookahead != '/') return CARD_OTHER;
+  advance(lexer);
+  if (mark) mark_end(scanner, lexer);
+  if (lexer->lookahead != '*') return CARD_STATEMENT;
+  advance(lexer);
+
+  // The scheduler turns the % into > once it has processed a directive.
+  if (lexer->lookahead != '%' && lexer->lookahead != '>') return CARD_COMMENT;
+  advance(lexer);
+  for (const char *c = "OPC"; *c; c++) {
+    if (lexer->lookahead != *c) return CARD_COMMENT;
+    advance(lexer);
+  }
+  if (!is_blank(lexer->lookahead)) return CARD_COMMENT;
+  if (mark) mark_end(scanner, lexer);
+  while (is_blank(lexer->lookahead)) advance(lexer);
+  if (at_line_end(lexer)) return CARD_COMMENT;
+  return read_opc_name(lexer) == ERROR_SENTINEL ? CARD_OPC_CONTINUATION : CARD_OPC_DIRECTIVE;
+}
+
+// Positioned on a directive card met where in-stream data is expected: does the
+// data go on after it? Otherwise the directive belongs to what comes next.
+//
+// The token before the directive calls this as well, ignoring the result. The
+// answer decides where the statement ends, and tree-sitter only parses it again
+// after an edit further down if one of its own tokens has looked that far.
+static bool data_follows_directive(Scanner *scanner, TSLexer *lexer) {
+  if (scanner->mode == MODE_DATA) return true;
+  while (true) {
+    advance_line(lexer);
+    if (lexer->eof(lexer)) return false;
+    switch (read_card(scanner, lexer, false, false)) {
+      case CARD_OPC_DIRECTIVE:
+      case CARD_OPC_CONTINUATION:
+        break;
+      case CARD_SLASH_STAR:
+        return scanner->delimiter_length > 0 || !is_symbol_start(lexer->lookahead);
+      case CARD_OTHER:
+        return true;
+      default:
+        return false;
+    }
+  }
+}
+
+static bool scan_data_end(Scanner *scanner, TSLexer *lexer, const bool *valid, bool only_blanks) {
+  // Stray blank lines are not worth a generated SYSIN.
+  if (only_blanks && scanner->mode == MODE_NONE && scanner->delimiter_length == 0 && valid[BLANK_LINES]) {
+    return accept(lexer, BLANK_LINES);
+  }
+  return accept(lexer, INSTREAM_DATA);
+}
+
+// Consume cards up to the one that ends the data. If that is the very first
+// one, returns false and sets *card for the caller to go on with it.
+static bool scan_instream_data(Scanner *scanner, TSLexer *lexer, const bool *valid, enum Card *card) {
   bool has_data = false;
   bool only_blanks = true;
-  *consumed = false;
+  *card = CARD_OTHER;
 
   while (!lexer->eof(lexer)) {
     // Nothing is consumed yet on this card: the token may end here.
     mark_end(scanner, lexer);
 
-    if (scanner->delimiter_length > 0) {
-      uint8_t i = 0;
-      while (i < scanner->delimiter_length && lexer->lookahead == scanner->delimiter[i]) {
-        advance(lexer);
-        i++;
+    uint8_t matched = 0;
+    while (matched < scanner->delimiter_length && lexer->lookahead == scanner->delimiter[matched]) {
+      advance(lexer);
+      matched++;
+    }
+    if (matched > 0 && matched == scanner->delimiter_length) {
+      if (has_data) return accept(lexer, INSTREAM_DATA);
+      reset_instream(scanner);
+      return accept_here(scanner, lexer, DELIMITER);
+    }
+
+    bool slash_read = matched == 1 && scanner->delimiter[0] == '/';
+    if (slash_read || (matched == 0 && lexer->lookahead == '/')) {
+      enum Card kind = read_card(scanner, lexer, slash_read, !has_data);
+      bool ends;
+      switch (kind) {
+        case CARD_OTHER: ends = false; break;
+        case CARD_SLASH_STAR: ends = scanner->delimiter_length == 0; break;
+        case CARD_OPC_DIRECTIVE: ends = true; break;
+        default: ends = scanner->mode != MODE_DATA; break;
       }
-      if (i == scanner->delimiter_length) {
-        if (has_data) return accept(lexer, INSTREAM_DATA);
-        reset_instream(scanner);
-        return accept_here(scanner, lexer, DELIMITER);
-      }
-      if (i > 0) only_blanks = false;
-      if (scanner->mode == MODE_STAR) {
-        bool slash = i == 1 && scanner->delimiter[0] == '/';
-        if (i == 0 && lexer->lookahead == '/') {
-          advance(lexer);
-          slash = true;
+      if (ends) {
+        if (has_data) {
+          if (kind == CARD_OPC_DIRECTIVE) data_follows_directive(scanner, lexer);
+          return scan_data_end(scanner, lexer, valid, only_blanks);
         }
-        if (slash && lexer->lookahead == '/') {
-          if (has_data) break;
-          *consumed = true;
-          return false;
-        }
+        *card = kind;
+        return false;
       }
-    } else if (lexer->lookahead == '/') {
-      if (!has_data) {
-        // Let the caller classify the card, unless it is data after all.
-        advance(lexer);
-        bool ends = lexer->lookahead == '*' || (lexer->lookahead == '/' && scanner->mode != MODE_DATA);
-        if (ends) {
-          *consumed = true;
-          return false;
-        }
-      } else {
-        advance(lexer);
-        if (lexer->lookahead == '*' || (lexer->lookahead == '/' && scanner->mode != MODE_DATA)) break;
-      }
+      only_blanks = false;
+    } else if (matched > 0) {
       only_blanks = false;
     }
 
@@ -239,49 +347,47 @@ static bool scan_instream_data(Scanner *scanner, TSLexer *lexer, const bool *val
     if (lexer->eof(lexer)) mark_end(scanner, lexer);
   }
 
-  if (!has_data) return false;
-  // Stray blank lines are not worth a generated SYSIN.
-  if (only_blanks && scanner->mode == MODE_NONE && scanner->delimiter_length == 0 && valid[BLANK_LINES]) {
-    return accept(lexer, BLANK_LINES);
-  }
-  return accept(lexer, INSTREAM_DATA);
+  return has_data && scan_data_end(scanner, lexer, valid, only_blanks);
 }
 
 static bool scan_card_start(Scanner *scanner, TSLexer *lexer, const bool *valid, bool recovering) {
-  bool consumed = false;
+  enum Card card;
   if (valid[INSTREAM_DATA] && !recovering) {
-    if (scan_instream_data(scanner, lexer, valid, &consumed)) return true;
-    if (!consumed) return false;
+    if (scan_instream_data(scanner, lexer, valid, &card)) return true;
   } else {
-    if (lexer->lookahead != '/') return false;
-    advance(lexer);
+    card = read_card(scanner, lexer, false, true);
   }
 
-  // The first '/' is consumed.
-  if (lexer->lookahead == '*') {
-    advance(lexer);
-    mark_end(scanner, lexer);
-    bool is_jes2 = is_symbol_start(lexer->lookahead);
-    if (is_jes2 && valid[JES2_START]) {
-      reset_instream(scanner);
-      return accept(lexer, JES2_START);
-    }
-    if (valid[DELIMITER]) {
-      reset_instream(scanner);
-      return accept(lexer, DELIMITER);
-    }
-    return false;
-  }
+  switch (card) {
+    case CARD_OTHER:
+      return false;
 
-  if (lexer->lookahead != '/') return false;
-  advance(lexer);
-  mark_end(scanner, lexer);
+    case CARD_SLASH_STAR: {
+      enum TokenType type = is_symbol_start(lexer->lookahead) && valid[JES2_START] ? JES2_START : DELIMITER;
+      if (!valid[type]) return false;
+      reset_instream(scanner);
+      return accept(lexer, type);
+    }
 
-  if (lexer->lookahead == '*') {
-    if (!valid[COMMENT]) return false;
-    while (!at_line_end(lexer)) advance(lexer);
-    reset_instream(scanner);
-    return accept_here(scanner, lexer, COMMENT);
+    case CARD_OPC_DIRECTIVE:
+      if (valid[OPC_START_INSTREAM] && !recovering && data_follows_directive(scanner, lexer)) {
+        return accept(lexer, OPC_START_INSTREAM);
+      }
+      if (!valid[OPC_START]) return false;
+      reset_instream(scanner);
+      return accept(lexer, OPC_START);
+
+    case CARD_OPC_CONTINUATION:
+      if (valid[OPC_CONTINUATION] && !recovering) return accept(lexer, OPC_CONTINUATION);
+      // fall through
+    case CARD_COMMENT:
+      if (!valid[COMMENT]) return false;
+      while (!at_line_end(lexer)) advance(lexer);
+      reset_instream(scanner);
+      return accept_here(scanner, lexer, COMMENT);
+
+    case CARD_STATEMENT:
+      break;
   }
 
   if (!is_blank(lexer->lookahead) && !at_line_end(lexer)) {
@@ -308,8 +414,12 @@ static bool scan_newline(Scanner *scanner, TSLexer *lexer, const bool *valid, bo
   mark_end(scanner, lexer);
   bool continued = scanner->column_72_set;
   scanner->column_72_set = false;
-  if (continued && valid[COMMENT_NEWLINE] && !recovering && next_card_continues(lexer, false)) {
-    return accept(lexer, COMMENT_NEWLINE);
+  if (!recovering) {
+    enum Card next = read_card(scanner, lexer, false, false);
+    if (next == CARD_OPC_DIRECTIVE) data_follows_directive(scanner, lexer);
+    if (next == CARD_STATEMENT && continued && valid[COMMENT_NEWLINE] && continuation_follows(lexer)) {
+      return accept(lexer, COMMENT_NEWLINE);
+    }
   }
   return valid[NEWLINE] && accept(lexer, NEWLINE);
 }
@@ -426,7 +536,10 @@ static bool scan_comma(Scanner *scanner, TSLexer *lexer, const bool *valid, uint
     return valid[COMMA] && accept(lexer, COMMA);
   }
   advance_line(lexer);
-  if (next_card_continues(lexer, true)) return valid[COMMA_CONTINUED] && accept(lexer, COMMA_CONTINUED);
+  if (valid[OPC_COMMA_CONTINUED]) {
+    return read_card(scanner, lexer, false, false) == CARD_OPC_CONTINUATION && accept(lexer, OPC_COMMA_CONTINUED);
+  }
+  if (next_card_continues(lexer)) return valid[COMMA_CONTINUED] && accept(lexer, COMMA_CONTINUED);
   return valid[COMMA_ALONE] && accept(lexer, COMMA_ALONE);
 }
 
@@ -526,6 +639,8 @@ static bool scan_word(Scanner *scanner, TSLexer *lexer, const bool *valid, uint3
   if (next == '=') {
     bool is_dlm = length == 3 && prefix[0] == 'D' && prefix[1] == 'L' && prefix[2] == 'M';
     if (is_dlm && valid[DLM_NAME]) return accept(lexer, DLM_NAME);
+    bool is_comp = length == 4 && prefix[0] == 'C' && prefix[1] == 'O' && prefix[2] == 'M' && prefix[3] == 'P';
+    if (is_comp && valid[OPC_COMP]) return accept(lexer, OPC_COMP);
     if (valid[PARAMETER_NAME]) return accept(lexer, PARAMETER_NAME);
   }
 
@@ -645,6 +760,83 @@ static bool scan_condition_operator(Scanner *scanner, TSLexer *lexer, const bool
   return false;
 }
 
+// ---- scheduler directives ----
+
+static bool is_opc_operator(const char *word) {
+  static const char *const OPERATORS[] = {"EQ", "NE", "GT", "GE", "LT", "LE"};
+  for (unsigned i = 0; i < sizeof(OPERATORS) / sizeof(OPERATORS[0]); i++) {
+    if (strcmp(word, OPERATORS[i]) == 0) return true;
+  }
+  return false;
+}
+
+// The left side of a comparison, or its operator: ABC.EQ.1 is ABC, .EQ. and 1.
+static bool scan_opc_comparand(Scanner *scanner, TSLexer *lexer, const bool *valid, uint32_t column) {
+  char segment[3] = "";    // text since the last period, cut to 2 characters
+  uint32_t segment_length = 0;
+  bool after_period = false;
+  bool period_is_first = false;
+  bool has_text = false;
+
+  while (column < END_COLUMN && !lexer->eof(lexer) && is_word_char(lexer->lookahead)) {
+    if (lexer->lookahead == '.') {
+      if (after_period && segment_length == 2 && is_opc_operator(segment)) {
+        // The token was marked to end before the operator's first period.
+        if (!period_is_first) return valid[OPC_LITERAL] && accept(lexer, OPC_LITERAL);
+        advance(lexer);
+        return valid[OPC_OPERATOR] && accept_here(scanner, lexer, OPC_OPERATOR);
+      }
+      mark_end(scanner, lexer);
+      after_period = true;
+      period_is_first = !has_text;
+      segment_length = 0;
+    } else {
+      if (segment_length < 2) {
+        segment[segment_length] = lexer->lookahead < 0x80 ? (char)lexer->lookahead : '?';
+        segment[segment_length + 1] = 0;
+      }
+      segment_length++;
+    }
+    has_text = true;
+    advance(lexer);
+    column++;
+  }
+  return has_text && valid[OPC_LITERAL] && accept_here(scanner, lexer, OPC_LITERAL);
+}
+
+static bool scan_opc_term(Scanner *scanner, TSLexer *lexer, uint32_t column) {
+  if (lexer->lookahead == '+' || lexer->lookahead == '-') {
+    advance(lexer);
+    return accept_here(scanner, lexer, ARITHMETIC_OPERATOR);
+  }
+  bool has_text = false;
+  bool is_number = true;
+  while (column < END_COLUMN && !lexer->eof(lexer) && is_word_char(lexer->lookahead) && lexer->lookahead != '+' &&
+         lexer->lookahead != '-') {
+    if (!iswdigit((wint_t)lexer->lookahead)) is_number = false;
+    has_text = true;
+    advance(lexer);
+    column++;
+  }
+  return has_text && accept_here(scanner, lexer, is_number ? NUMBER : OPC_TERM);
+}
+
+// Free text up to the closing parenthesis, blanks included.
+static bool scan_opc_format(Scanner *scanner, TSLexer *lexer, uint32_t column) {
+  bool has_text = false;
+  while (!at_card_end(lexer, column) && lexer->lookahead != ')') {
+    advance(lexer);
+    column++;
+    has_text = true;
+  }
+  return has_text && accept_here(scanner, lexer, OPC_FORMAT);
+}
+
+static bool scan_opc_name(Scanner *scanner, TSLexer *lexer, const bool *valid) {
+  enum TokenType type = read_opc_name(lexer);
+  return type != ERROR_SENTINEL && valid[type] && accept_here(scanner, lexer, type);
+}
+
 static bool scan_punctuation(Scanner *scanner, TSLexer *lexer, const bool *valid) {
   enum TokenType type;
   switch (lexer->lookahead) {
@@ -675,7 +867,8 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid) {
     return false;
   }
 
-  bool card_start = valid[STATEMENT_START] || valid[CONTINUATION_START] || valid[COMMENT] || valid[INSTREAM_DATA];
+  bool card_start = valid[STATEMENT_START] || valid[CONTINUATION_START] || valid[COMMENT] || valid[INSTREAM_DATA] ||
+                    valid[OPC_CONTINUATION];
   if (column == 0 && card_start) return scan_card_start(scanner, lexer, valid, false);
 
   if (valid[STRING_CONTENT]) {
@@ -692,6 +885,8 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid) {
     return scan_string(scanner, lexer, valid, column);
   }
 
+  if (valid[OPC_FORMAT] && column < END_COLUMN) return scan_opc_format(scanner, lexer, column);
+
   if (at_card_end(lexer, column) || is_blank(lexer->lookahead) || valid[REST_OF_CARD]) {
     return scan_blank(scanner, lexer, valid, column, false);
   }
@@ -706,6 +901,11 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid) {
   if (valid[XMIT]) return scan_xmit(scanner, lexer);
   if (valid[DLM_VALUE]) return scan_dlm_value(scanner, lexer, column);
   if (scan_punctuation(scanner, lexer, valid)) return true;
+  if (valid[OPC_NAME]) return scan_opc_name(scanner, lexer, valid);
+  if ((valid[OPC_LITERAL] || valid[OPC_OPERATOR]) && lexer->lookahead != '&') {
+    return scan_opc_comparand(scanner, lexer, valid, column);
+  }
+  if (valid[OPC_TERM] && lexer->lookahead != '&') return scan_opc_term(scanner, lexer, column);
   if (valid[CONDITION_NAME] && lexer->lookahead != '&') return scan_condition_operand(scanner, lexer, valid, column);
   if (valid[COMPARISON_OPERATOR]) return scan_condition_operator(scanner, lexer, valid, column);
   if (lexer->lookahead == ',') return scan_comma(scanner, lexer, valid, column);
