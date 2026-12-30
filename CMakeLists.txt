@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.13)
 project(tree-sitter-jcl
         VERSION "0.1.0"
         DESCRIPTION "z/OS JCL grammar for tree-sitter"
-        HOMEPAGE_URL "https://github.com/titouanco/tree-sitter-jcl-1"
+        HOMEPAGE_URL "https://github.com/titouanco/tree-sitter-jcl"
         LANGUAGES C)
 
 option(BUILD_SHARED_LIBS "Build using shared libraries" ON)

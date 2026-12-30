@@ -4,8 +4,8 @@ version = "0.0.1"
 schema_version = 1
 authors = ["titouanco"]
 description = "z/OS JCL support"
-repository = "https://github.com/titouanco/tree-sitter-jcl-1"
+repository = "https://github.com/titouanco/tree-sitter-jcl"
 
 [grammars.jcl]
-repository = "https://github.com/titouanco/tree-sitter-jcl-1"
+repository = "https://github.com/titouanco/tree-sitter-jcl"
 rev = "bbf7bf0f90d65ee4fe6d5082b97e32317354e9b0"
