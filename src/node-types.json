@@ -1017,7 +1017,7 @@
     "named": true,
     "fields": {
       "data": {
-        "multiple": true,
+        "multiple": false,
         "required": true,
         "types": [
           {
@@ -1043,10 +1043,6 @@
       "types": [
         {
           "type": "inline_comment",
-          "named": true
-        },
-        {
-          "type": "opc_directive",
           "named": true
         },
         {

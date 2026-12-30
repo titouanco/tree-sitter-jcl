@@ -347,7 +347,7 @@ Directive between continuation cards
         (word)))))
 
 ====================
-Directives within in-stream data
+Directives end DD * data
 ====================
 //I DD *
 one
@@ -364,30 +364,32 @@ two
     (name)
     (parameters
       (asterisk))
-    (instream_data)
-    (opc_directive
+    (instream_data))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))
       (opc_marker)
-      (opc_directive_name)
-      (parameters
-        (keyword_parameter
-          (parameter_name)
-          (word))
-        (opc_marker)
-        (comp_parameter
-          (parameter_name)
-          (opc_comparison
-            (symbol
-              (symbol_name))
-            (opc_operator)
-            (number)))))
-    (instream_data)
-    (opc_directive
-      (opc_marker)
-      (opc_directive_name)
-      (parameters
-        (keyword_parameter
-          (parameter_name)
-          (word))))
+      (comp_parameter
+        (parameter_name)
+        (opc_comparison
+          (symbol
+            (symbol_name))
+          (opc_operator)
+          (number)))))
+  (implicit_sysin
+    (instream_data))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))))
+  (delimiter_statement
     (delimiter)))
 
 ====================
@@ -472,3 +474,53 @@ one
   (jes2_statement
     (jes2_operation)
     (jes2_parameters)))
+
+====================
+DD * concatenated within a directive block
+====================
+//SYSIN DD *
+ one
+//*%OPC BEGIN ACTION=INCLUDE,COMP=(&DEP&DIR..EQ.132)
+//  DD *
+ two
+//*%OPC END ACTION=INCLUDE
+//*
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (asterisk))
+    (instream_data))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (comp_parameter
+        (parameter_name)
+        (opc_comparison
+          (concatenation
+            (symbol
+              (symbol_name))
+            (symbol
+              (symbol_name)))
+          (opc_operator)
+          (number)))))
+  (dd_statement
+    (parameters
+      (asterisk))
+    (instream_data))
+  (opc_directive
+    (opc_marker)
+    (opc_directive_name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))))
+  (comment_statement
+    (comment)))

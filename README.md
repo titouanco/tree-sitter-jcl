@@ -35,14 +35,15 @@
 - In conditions, `NOT` is evaluated first, then comparisons, then `AND` and `OR`,
   which have the same priority and go from left to right.
 
-- In-stream data goes on after an `//*%OPC` directive if more data follows it:
-  the data becomes several `instream_data` nodes in one `dd_statement`. This
-  reads the job as written for the scheduler. Directives stay in the submitted
-  job as comments, though, and JES ends `DD *` data at any `//`, unlike
-  `DD DATA`.
+- An `//*%OPC` directive ends `DD *` data, as any `//` does for JES: the scheduler
+  leaves its directives in the submitted job, as comments. Data after it is an
+  `implicit_sysin`, which usually reveals a mistake: the generated `SYSIN` is a
+  duplicate that the program never reads. Code another `// DD *` after the
+  directive instead. `DD DATA` goes on across directives, and becomes several
+  `instream_data` nodes.
 - `%VAR` and `?VAR` scheduler variables are not recognized; they are plain text.
 
-Except for the directives, these follow the z/OS 3.2 *MVS JCL Reference*.
+Except for the scheduler syntax, these follow the z/OS 3.2 *MVS JCL Reference*.
 
 ## Development
 

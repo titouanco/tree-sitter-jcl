@@ -259,31 +259,6 @@ static enum Card read_card(Scanner *scanner, TSLexer *lexer, bool slash_read, bo
   return read_opc_name(lexer) == ERROR_SENTINEL ? CARD_OPC_CONTINUATION : CARD_OPC_DIRECTIVE;
 }
 
-// Positioned on a directive card met where in-stream data is expected: does the
-// data go on after it? Otherwise the directive belongs to what comes next.
-//
-// The token before the directive calls this as well, ignoring the result. The
-// answer decides where the statement ends, and tree-sitter only parses it again
-// after an edit further down if one of its own tokens has looked that far.
-static bool data_follows_directive(Scanner *scanner, TSLexer *lexer) {
-  if (scanner->mode == MODE_DATA) return true;
-  while (true) {
-    advance_line(lexer);
-    if (lexer->eof(lexer)) return false;
-    switch (read_card(scanner, lexer, false, false)) {
-      case CARD_OPC_DIRECTIVE:
-      case CARD_OPC_CONTINUATION:
-        break;
-      case CARD_SLASH_STAR:
-        return scanner->delimiter_length > 0 || !is_symbol_start(lexer->lookahead);
-      case CARD_OTHER:
-        return true;
-      default:
-        return false;
-    }
-  }
-}
-
 static bool scan_data_end(Scanner *scanner, TSLexer *lexer, const bool *valid, bool only_blanks) {
   // Stray blank lines are not worth a generated SYSIN.
   if (only_blanks && scanner->mode == MODE_NONE && scanner->delimiter_length == 0 && valid[BLANK_LINES]) {
@@ -325,10 +300,7 @@ static bool scan_instream_data(Scanner *scanner, TSLexer *lexer, const bool *val
         default: ends = scanner->mode != MODE_DATA; break;
       }
       if (ends) {
-        if (has_data) {
-          if (kind == CARD_OPC_DIRECTIVE) data_follows_directive(scanner, lexer);
-          return scan_data_end(scanner, lexer, valid, only_blanks);
-        }
+        if (has_data) return scan_data_end(scanner, lexer, valid, only_blanks);
         *card = kind;
         return false;
       }
@@ -370,7 +342,8 @@ static bool scan_card_start(Scanner *scanner, TSLexer *lexer, const bool *valid,
     }
 
     case CARD_OPC_DIRECTIVE:
-      if (valid[OPC_START_INSTREAM] && !recovering && data_follows_directive(scanner, lexer)) {
+      // Like any other //, a directive ends DD * data, but not DD DATA.
+      if (valid[OPC_START_INSTREAM] && !recovering && scanner->mode == MODE_DATA) {
         return accept(lexer, OPC_START_INSTREAM);
       }
       if (!valid[OPC_START]) return false;
@@ -414,12 +387,9 @@ static bool scan_newline(Scanner *scanner, TSLexer *lexer, const bool *valid, bo
   mark_end(scanner, lexer);
   bool continued = scanner->column_72_set;
   scanner->column_72_set = false;
-  if (!recovering) {
-    enum Card next = read_card(scanner, lexer, false, false);
-    if (next == CARD_OPC_DIRECTIVE) data_follows_directive(scanner, lexer);
-    if (next == CARD_STATEMENT && continued && valid[COMMENT_NEWLINE] && continuation_follows(lexer)) {
-      return accept(lexer, COMMENT_NEWLINE);
-    }
+  if (continued && valid[COMMENT_NEWLINE] && !recovering &&
+      read_card(scanner, lexer, false, false) == CARD_STATEMENT && continuation_follows(lexer)) {
+    return accept(lexer, COMMENT_NEWLINE);
   }
   return valid[NEWLINE] && accept(lexer, NEWLINE);
 }

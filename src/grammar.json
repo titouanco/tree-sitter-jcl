@@ -2410,13 +2410,6 @@
             }
           },
           {
-            "type": "REPEAT",
-            "content": {
-              "type": "SYMBOL",
-              "name": "_instream_part"
-            }
-          },
-          {
             "type": "CHOICE",
             "members": [
               {

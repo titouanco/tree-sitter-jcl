@@ -108,7 +108,7 @@ export default grammar({
     $.comparison_operator,
     $._then,
     $._opc_start,
-    $._opc_start_instream, // directive among in-stream data, which goes on after it
+    $._opc_start_instream, // directive among DD DATA records, which go on after it
     $._opc_continuation,
     $._opc_comma_continued,
     $._opc_name,
@@ -198,7 +198,7 @@ export default grammar({
       $._closing_delimiter,
     )),
 
-    // Scheduler directives may select parts of the data.
+    // Scheduler directives may select parts of DD DATA records. They end DD *.
     _instream_part: $ => choice(
       field('data', $.instream_data),
       alias($._instream_opc_directive, $.opc_directive),
@@ -246,7 +246,6 @@ export default grammar({
     // Records outside any DD * / DD DATA: the system generates //SYSIN DD *.
     implicit_sysin: $ => prec.right(seq(
       field('data', $.instream_data),
-      repeat($._instream_part),
       optional($._closing_delimiter),
     )),
 
