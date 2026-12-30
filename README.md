@@ -8,7 +8,7 @@
   `sequence_field` node. A nonblank in column 72 continues a comment.
 - **Continuations.** After a comma (with interleaved `//*` cards), inside
   quoted strings (resuming in column 16), and at any blank of an `IF` condition.
-- **In-stream data.** `DD *`, `DD DATA` and `XMIT`, with their different
+- **In-stream data.** `DD *`, `DD DATA`, `XMIT` and `/*XMIT`, with their different
   terminators, and `DLM=`. Data without a `DD` gives an `implicit_sysin` node.
 - **Symbols.** `&SYM`, `&SYM.`, `&SYM(1:3)`, also inside quoted strings, and
   temporary data sets (`&&TEMP`).
@@ -26,8 +26,12 @@
 - An unknown operator is parsed as an MVS command (`// F CICS,'...'`), so a
   misspelled `EXEC` gives an `operator_command`, not an error.
 - JES3 statements (`//*MAIN`) are plain comments.
-- `DLM=` accepts up to 18 characters.
-- In conditions, `NOT` binds tightest, then comparisons, `AND`, `OR`.
+- `DLM=` takes 2 to 18 characters. As in JES2, `//` still ends `DD *` data when
+  `DLM=` is coded; use `DD DATA,DLM=` for data containing JCL.
+- In conditions, `NOT` is evaluated first, then comparisons, then `AND` and `OR`,
+  which have the same priority and go from left to right.
+
+These follow the z/OS 3.2 *MVS JCL Reference*.
 
 ## Development
 

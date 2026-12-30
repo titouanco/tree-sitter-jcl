@@ -138,9 +138,9 @@ DATACLAS is not DATA
         (word)))))
 
 ====================
-DLM overrides both terminators
+DLM overrides both terminators of DD DATA
 ====================
-//I DD *,DLM=@@
+//I DD DATA,DLM=@@
 //A JOB
 /*
 @
@@ -153,7 +153,6 @@ DLM overrides both terminators
   (dd_statement
     (name)
     (parameters
-      (asterisk)
       (keyword_parameter
         (parameter_name)
         (delimiter_value)))
@@ -287,3 +286,108 @@ Data without DD
     (name)
     (parameters
       (word))))
+
+====================
+DD * with DLM is still ended by a statement
+====================
+//I DD *,DLM=@@
+/*
+/X
+//A JOB
+//I DD *,DLM=@@
+//A JOB
+//I DD *,DLM='/+'
+/*
+//A JOB
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (asterisk)
+      (keyword_parameter
+        (parameter_name)
+        (delimiter_value)))
+    (instream_data))
+  (job_statement
+    (name))
+  (dd_statement
+    (name)
+    (parameters
+      (asterisk)
+      (keyword_parameter
+        (parameter_name)
+        (delimiter_value))))
+  (job_statement
+    (name))
+  (dd_statement
+    (name)
+    (parameters
+      (asterisk)
+      (keyword_parameter
+        (parameter_name)
+        (delimiter_value)))
+    (instream_data))
+  (job_statement
+    (name)))
+
+====================
+One-character DLM is ignored
+====================
+//I DD DATA,DLM=A
+A
+/*
+//A JOB
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (delimiter_value)))
+    (instream_data)
+    (delimiter))
+  (job_statement
+    (name)))
+
+====================
+JES2 XMIT
+====================
+//A JOB
+/*XMIT NODE.USER DLM=AA
+//B JOB
+/*
+AA
+/*XMIT N1(U)
+//B JOB
+/*
+/*XMITX Y
+
+---
+
+(source_file
+  (job_statement
+    (name))
+  (jes2_xmit_statement
+    (jes2_operation)
+    (word)
+    (keyword_parameter
+      (parameter_name)
+      (delimiter_value))
+    (instream_data)
+    (delimiter))
+  (jes2_xmit_statement
+    (jes2_operation)
+    (member_reference
+      (word)
+      (word))
+    (instream_data)
+    (delimiter))
+  (jes2_statement
+    (jes2_operation)
+    (jes2_parameters)))

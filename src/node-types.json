@@ -88,6 +88,10 @@
         "named": true
       },
       {
+        "type": "jes2_xmit_statement",
+        "named": true
+      },
+      {
         "type": "job_statement",
         "named": true
       },
@@ -1091,6 +1095,106 @@
       "multiple": false,
       "required": false,
       "types": [
+        {
+          "type": "sequence_field",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "jes2_xmit_statement",
+    "named": true,
+    "fields": {
+      "data": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "instream_data",
+            "named": true
+          }
+        ]
+      },
+      "delimiter": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "delimiter",
+            "named": true
+          }
+        ]
+      },
+      "destination": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "asterisk",
+            "named": true
+          },
+          {
+            "type": "backward_reference",
+            "named": true
+          },
+          {
+            "type": "concatenation",
+            "named": true
+          },
+          {
+            "type": "member_reference",
+            "named": true
+          },
+          {
+            "type": "number",
+            "named": true
+          },
+          {
+            "type": "parameter_list",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temporary_dataset",
+            "named": true
+          },
+          {
+            "type": "word",
+            "named": true
+          }
+        ]
+      },
+      "operation": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "jes2_operation",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "inline_comment",
+          "named": true
+        },
+        {
+          "type": "keyword_parameter",
+          "named": true
+        },
         {
           "type": "sequence_field",
           "named": true

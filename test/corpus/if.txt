@@ -11,17 +11,17 @@ Symbols and precedence
     (parenthesized_expression
       (binary_expression
         (binary_expression
-          (condition_name)
-          (comparison_operator)
-          (number))
-        (logical_operator)
-        (binary_expression
           (binary_expression
             (condition_name)
             (comparison_operator)
             (number))
           (logical_operator)
-          (condition_name))))
+          (binary_expression
+            (condition_name)
+            (comparison_operator)
+            (number)))
+        (logical_operator)
+        (condition_name)))
     (inline_comment))
   (endif_statement))
 
@@ -129,3 +129,29 @@ Names starting with an operator
       (condition_name)
       (comparison_operator)
       (number))))
+
+====================
+AND and OR have the same priority
+====================
+// IF A.RC = 0 | B.RC = 0 & C.RC = 0 THEN
+
+---
+
+(source_file
+  (if_statement
+    (binary_expression
+      (binary_expression
+        (binary_expression
+          (condition_name)
+          (comparison_operator)
+          (number))
+        (logical_operator)
+        (binary_expression
+          (condition_name)
+          (comparison_operator)
+          (number)))
+      (logical_operator)
+      (binary_expression
+        (condition_name)
+        (comparison_operator)
+        (number)))))

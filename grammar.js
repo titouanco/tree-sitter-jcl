@@ -12,7 +12,8 @@
 /// <reference types="tree-sitter-cli/dsl" />
 // @ts-check
 
-const PREC = { or: 1, and: 2, compare: 3, not: 4 };
+// AND and OR have the same priority and are evaluated from left to right.
+const PREC = { logical: 1, compare: 2, not: 3 };
 
 /** Operators that take an ordinary parameter field and need no special syntax. */
 const SIMPLE_STATEMENTS = {
@@ -131,6 +132,7 @@ export default grammar({
       $.comment_statement,
       $.delimiter_statement,
       $.jes2_statement,
+      $.jes2_xmit_statement,
       $.implicit_sysin,
     ),
 
@@ -208,6 +210,17 @@ export default grammar({
       optional(field('parameters', alias($._rest_of_card, $.jes2_parameters))),
       $._end_of_line,
     ),
+
+    // /*XMIT NODE.USER DLM=xx, followed by the records to transmit.
+    jes2_xmit_statement: $ => prec.right(seq(
+      alias($._jes2_start, '/*'),
+      field('operation', alias($._xmit, $.jes2_operation)),
+      $._blank,
+      field('destination', $._value),
+      optional(seq($._blank, alias($.dlm_parameter, $.keyword_parameter))),
+      $._end_of_line,
+      optional($._instream_body),
+    )),
 
     // Records outside any DD * / DD DATA: the system generates //SYSIN DD *.
     implicit_sysin: $ => prec.right(seq(
@@ -369,8 +382,7 @@ export default grammar({
 
     binary_expression: $ => choice(
       ...[
-        [PREC.or, alias($._or, $.logical_operator)],
-        [PREC.and, alias($._and, $.logical_operator)],
+        [PREC.logical, alias(choice($._and, $._or), $.logical_operator)],
         [PREC.compare, $.comparison_operator],
       ].map(([precedence, operator]) => prec.left(precedence, seq(
         field('left', $._expression),

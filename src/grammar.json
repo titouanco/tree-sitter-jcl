@@ -156,6 +156,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "jes2_xmit_statement"
+        },
+        {
+          "type": "SYMBOL",
           "name": "implicit_sysin"
         }
       ]
@@ -2277,6 +2281,91 @@
         }
       ]
     },
+    "jes2_xmit_statement": {
+      "type": "PREC_RIGHT",
+      "value": 0,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "ALIAS",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_jes2_start"
+            },
+            "named": false,
+            "value": "/*"
+          },
+          {
+            "type": "FIELD",
+            "name": "operation",
+            "content": {
+              "type": "ALIAS",
+              "content": {
+                "type": "SYMBOL",
+                "name": "_xmit"
+              },
+              "named": true,
+              "value": "jes2_operation"
+            }
+          },
+          {
+            "type": "SYMBOL",
+            "name": "_blank"
+          },
+          {
+            "type": "FIELD",
+            "name": "destination",
+            "content": {
+              "type": "SYMBOL",
+              "name": "_value"
+            }
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_blank"
+                  },
+                  {
+                    "type": "ALIAS",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "dlm_parameter"
+                    },
+                    "named": true,
+                    "value": "keyword_parameter"
+                  }
+                ]
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          },
+          {
+            "type": "SYMBOL",
+            "name": "_end_of_line"
+          },
+          {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "_instream_body"
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
+          }
+        ]
+      }
+    },
     "implicit_sysin": {
       "type": "PREC_RIGHT",
       "value": 0,
@@ -3179,7 +3268,7 @@
     },
     "not_expression": {
       "type": "PREC",
-      "value": 4,
+      "value": 3,
       "content": {
         "type": "SEQ",
         "members": [
@@ -3242,8 +3331,17 @@
                 "content": {
                   "type": "ALIAS",
                   "content": {
-                    "type": "SYMBOL",
-                    "name": "_or"
+                    "type": "CHOICE",
+                    "members": [
+                      {
+                        "type": "SYMBOL",
+                        "name": "_and"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "_or"
+                      }
+                    ]
                   },
                   "named": true,
                   "value": "logical_operator"
@@ -3275,56 +3373,6 @@
         {
           "type": "PREC_LEFT",
           "value": 2,
-          "content": {
-            "type": "SEQ",
-            "members": [
-              {
-                "type": "FIELD",
-                "name": "left",
-                "content": {
-                  "type": "SYMBOL",
-                  "name": "_expression"
-                }
-              },
-              {
-                "type": "FIELD",
-                "name": "operator",
-                "content": {
-                  "type": "ALIAS",
-                  "content": {
-                    "type": "SYMBOL",
-                    "name": "_and"
-                  },
-                  "named": true,
-                  "value": "logical_operator"
-                }
-              },
-              {
-                "type": "CHOICE",
-                "members": [
-                  {
-                    "type": "SYMBOL",
-                    "name": "_gap"
-                  },
-                  {
-                    "type": "BLANK"
-                  }
-                ]
-              },
-              {
-                "type": "FIELD",
-                "name": "right",
-                "content": {
-                  "type": "SYMBOL",
-                  "name": "_expression"
-                }
-              }
-            ]
-          }
-        },
-        {
-          "type": "PREC_LEFT",
-          "value": 3,
           "content": {
             "type": "SEQ",
             "members": [

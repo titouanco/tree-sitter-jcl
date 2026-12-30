@@ -69,7 +69,7 @@ enum TokenType {
 enum InstreamMode {
   MODE_NONE,
   MODE_STAR, // DD *: a card starting with /* or //
-  MODE_DATA, // DD DATA, XMIT: a card starting with /*
+  MODE_DATA, // DD DATA, both XMIT statements: a card starting with /*
 };
 
 typedef struct {
@@ -80,7 +80,8 @@ typedef struct {
   // the rest of a card again when an edit has shifted it.
   uint8_t end_column;
   uint8_t delimiter_length;
-  int32_t delimiter[MAX_DELIMITER]; // DLM= value, overrides `mode`
+  // DLM= value. It replaces /*, but as in JES2, // still ends DD * data.
+  int32_t delimiter[MAX_DELIMITER];
 } Scanner;
 
 // ---- helpers ----
@@ -200,6 +201,18 @@ static bool scan_instream_data(Scanner *scanner, TSLexer *lexer, const bool *val
         return accept_here(scanner, lexer, DELIMITER);
       }
       if (i > 0) only_blanks = false;
+      if (scanner->mode == MODE_STAR) {
+        bool slash = i == 1 && scanner->delimiter[0] == '/';
+        if (i == 0 && lexer->lookahead == '/') {
+          advance(lexer);
+          slash = true;
+        }
+        if (slash && lexer->lookahead == '/') {
+          if (has_data) break;
+          *consumed = true;
+          return false;
+        }
+      }
     } else if (lexer->lookahead == '/') {
       if (!has_data) {
         // Let the caller classify the card, unless it is data after all.
@@ -485,7 +498,8 @@ static bool scan_dlm_value(Scanner *scanner, TSLexer *lexer, uint32_t column) {
     closed = true;
   }
   if (length == 0 || !closed) return false;
-  scanner->delimiter_length = length;
+  // A single character is invalid, and JES2 then keeps the default delimiter.
+  scanner->delimiter_length = length > 1 ? length : 0;
   return accept_here(scanner, lexer, DLM_VALUE);
 }
 
@@ -696,7 +710,7 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid) {
   if (valid[COMPARISON_OPERATOR]) return scan_condition_operator(scanner, lexer, valid, column);
   if (lexer->lookahead == ',') return scan_comma(scanner, lexer, valid, column);
   if (lexer->lookahead == '&') return scan_ampersand(scanner, lexer, valid);
-  if (valid[WORD] || valid[PARAMETER_NAME]) return scan_word(scanner, lexer, valid, column);
+  if (valid[WORD] || valid[PARAMETER_NAME] || valid[DLM_NAME]) return scan_word(scanner, lexer, valid, column);
   return false;
 }
 
