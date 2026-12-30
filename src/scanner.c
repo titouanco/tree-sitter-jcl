@@ -1,0 +1,732 @@
+// External scanner for JCL.
+//
+// JCL is made of 80-column cards. Columns are numbered from 0 here, so column
+// 71 is what the IBM manuals call column 72: the first one past the statement.
+
+#include "tree_sitter/alloc.h"
+#include "tree_sitter/parser.h"
+
+#include <string.h>
+#include <wctype.h>
+
+#define END_COLUMN 71           // first column that is not part of a statement
+#define STRING_RESUME_COLUMN 15 // where a continued quoted string goes on
+#define MAX_DELIMITER 18
+#define MAX_SYMBOL_NAME 8
+
+// Order must match `externals` in grammar.js.
+enum TokenType {
+  STATEMENT_START,
+  CONTINUATION_START,
+  NULL_START,
+  JES2_START,
+  COMMENT,
+  DELIMITER,
+  INSTREAM_DATA,
+  BLANK_LINES,
+  BLANK,
+  NEWLINE,
+  COMMENT_NEWLINE,
+  INLINE_COMMENT,
+  REST_OF_CARD,
+  SEQUENCE_FIELD,
+  NAME,
+  COMMA,
+  COMMA_CONTINUED,
+  COMMA_ALONE,
+  PARAMETER_NAME,
+  DLM_NAME,
+  DLM_VALUE,
+  WORD,
+  NUMBER,
+  ASTERISK,
+  BACKWARD_REFERENCE,
+  TEMPORARY_DATASET,
+  SYMBOL_START,
+  SYMBOL_NAME,
+  SYMBOL_END,
+  SYMBOL_SUBSTRING,
+  STRING_CONTENT,
+  ESCAPED_QUOTE,
+  STRING_CONTINUATION,
+  INSTREAM_STAR,
+  INSTREAM_DATA_KEYWORD,
+  XMIT,
+  OPEN_PAREN,
+  CLOSE_PAREN,
+  EQUALS,
+  QUOTE,
+  CONDITION_NAME,
+  AND,
+  OR,
+  NOT,
+  COMPARISON_OPERATOR,
+  THEN,
+  ERROR_SENTINEL,
+};
+
+// What ends the in-stream data announced by the current statement.
+enum InstreamMode {
+  MODE_NONE,
+  MODE_STAR, // DD *: a card starting with /* or //
+  MODE_DATA, // DD DATA, XMIT: a card starting with /*
+};
+
+typedef struct {
+  uint8_t mode;
+  bool column_72_set; // the current card has a nonblank in column 72
+  // Column where the last token ended. Not used for scanning: tree-sitter only
+  // reuses a token if the state before it is unchanged, so this makes it scan
+  // the rest of a card again when an edit has shifted it.
+  uint8_t end_column;
+  uint8_t delimiter_length;
+  int32_t delimiter[MAX_DELIMITER]; // DLM= value, overrides `mode`
+} Scanner;
+
+// ---- helpers ----
+
+static inline void advance(TSLexer *lexer) { lexer->advance(lexer, false); }
+static inline void skip(TSLexer *lexer) { lexer->advance(lexer, true); }
+
+static inline bool is_blank(int32_t c) { return c == ' ' || c == '\t'; }
+
+static inline bool at_line_end(TSLexer *lexer) {
+  return lexer->eof(lexer) || lexer->lookahead == '\n' || lexer->lookahead == '\r';
+}
+
+// Is there nothing left of the statement on this card?
+static inline bool at_card_end(TSLexer *lexer, uint32_t column) {
+  return column >= END_COLUMN || at_line_end(lexer);
+}
+
+static void advance_newline(TSLexer *lexer) {
+  if (lexer->lookahead == '\r') advance(lexer);
+  if (lexer->lookahead == '\n') advance(lexer);
+}
+
+static void advance_line(TSLexer *lexer) {
+  while (!at_line_end(lexer)) advance(lexer);
+  advance_newline(lexer);
+}
+
+// Letters, digits and national characters ($ # @, shown as $ £ à in the French
+// code pages and § in the German one).
+static inline bool is_name_char(int32_t c) {
+  return iswalnum((wint_t)c) || c == '$' || c == '#' || c == '@' || c == 0xA3 || c == 0xA7 || c == 0xE0;
+}
+
+static inline bool is_symbol_start(int32_t c) {
+  return is_name_char(c) && !(c >= '0' && c <= '9');
+}
+
+static inline bool is_word_char(int32_t c) {
+  switch (c) {
+    case ' ': case '\t': case '\r': case '\n': case 0:
+    case ',': case '(': case ')': case '\'': case '&': case '=':
+      return false;
+    default:
+      return true;
+  }
+}
+
+static void mark_end(Scanner *scanner, TSLexer *lexer) {
+  lexer->mark_end(lexer);
+  uint32_t column = lexer->get_column(lexer);
+  scanner->end_column = column > END_COLUMN ? END_COLUMN + 1 : (uint8_t)column;
+}
+
+static inline bool accept(TSLexer *lexer, enum TokenType type) {
+  lexer->result_symbol = type;
+  return true;
+}
+
+static inline bool accept_here(Scanner *scanner, TSLexer *lexer, enum TokenType type) {
+  mark_end(scanner, lexer);
+  return accept(lexer, type);
+}
+
+static void reset_instream(Scanner *scanner) {
+  scanner->mode = MODE_NONE;
+  scanner->delimiter_length = 0;
+}
+
+// Positioned after a `//`: is the card a continuation, i.e. a blank in column 3
+// followed by some text?
+static bool continuation_follows(TSLexer *lexer) {
+  if (!is_blank(lexer->lookahead)) return false;
+  uint32_t column = 2;
+  while (column < END_COLUMN && is_blank(lexer->lookahead)) {
+    advance(lexer);
+    column++;
+  }
+  return !at_card_end(lexer, column);
+}
+
+// Positioned at the start of a card. Comment cards may be interleaved.
+static bool next_card_continues(TSLexer *lexer, bool allow_comments) {
+  while (lexer->lookahead == '/') {
+    advance(lexer);
+    if (lexer->lookahead != '/') return false;
+    advance(lexer);
+    if (lexer->lookahead != '*') return continuation_follows(lexer);
+    if (!allow_comments) return false;
+    advance_line(lexer);
+  }
+  return false;
+}
+
+// ---- start of a card ----
+
+// Consume cards up to the one that ends the data. When that is the very first
+// card, sets *consumed: its leading '/' is read and the caller must go on.
+static bool scan_instream_data(Scanner *scanner, TSLexer *lexer, const bool *valid, bool *consumed) {
+  bool has_data = false;
+  bool only_blanks = true;
+  *consumed = false;
+
+  while (!lexer->eof(lexer)) {
+    // Nothing is consumed yet on this card: the token may end here.
+    mark_end(scanner, lexer);
+
+    if (scanner->delimiter_length > 0) {
+      uint8_t i = 0;
+      while (i < scanner->delimiter_length && lexer->lookahead == scanner->delimiter[i]) {
+        advance(lexer);
+        i++;
+      }
+      if (i == scanner->delimiter_length) {
+        if (has_data) return accept(lexer, INSTREAM_DATA);
+        reset_instream(scanner);
+        return accept_here(scanner, lexer, DELIMITER);
+      }
+      if (i > 0) only_blanks = false;
+    } else if (lexer->lookahead == '/') {
+      if (!has_data) {
+        // Let the caller classify the card, unless it is data after all.
+        advance(lexer);
+        bool ends = lexer->lookahead == '*' || (lexer->lookahead == '/' && scanner->mode != MODE_DATA);
+        if (ends) {
+          *consumed = true;
+          return false;
+        }
+      } else {
+        advance(lexer);
+        if (lexer->lookahead == '*' || (lexer->lookahead == '/' && scanner->mode != MODE_DATA)) break;
+      }
+      only_blanks = false;
+    }
+
+    while (!at_line_end(lexer)) {
+      // 0x1A is the end-of-file mark left by some file transfers.
+      if (!is_blank(lexer->lookahead) && lexer->lookahead != 0x1A) only_blanks = false;
+      advance(lexer);
+    }
+    advance_newline(lexer);
+    has_data = true;
+    if (lexer->eof(lexer)) mark_end(scanner, lexer);
+  }
+
+  if (!has_data) return false;
+  // Stray blank lines are not worth a generated SYSIN.
+  if (only_blanks && scanner->mode == MODE_NONE && scanner->delimiter_length == 0 && valid[BLANK_LINES]) {
+    return accept(lexer, BLANK_LINES);
+  }
+  return accept(lexer, INSTREAM_DATA);
+}
+
+static bool scan_card_start(Scanner *scanner, TSLexer *lexer, const bool *valid, bool recovering) {
+  bool consumed = false;
+  if (valid[INSTREAM_DATA] && !recovering) {
+    if (scan_instream_data(scanner, lexer, valid, &consumed)) return true;
+    if (!consumed) return false;
+  } else {
+    if (lexer->lookahead != '/') return false;
+    advance(lexer);
+  }
+
+  // The first '/' is consumed.
+  if (lexer->lookahead == '*') {
+    advance(lexer);
+    mark_end(scanner, lexer);
+    bool is_jes2 = is_symbol_start(lexer->lookahead);
+    if (is_jes2 && valid[JES2_START]) {
+      reset_instream(scanner);
+      return accept(lexer, JES2_START);
+    }
+    if (valid[DELIMITER]) {
+      reset_instream(scanner);
+      return accept(lexer, DELIMITER);
+    }
+    return false;
+  }
+
+  if (lexer->lookahead != '/') return false;
+  advance(lexer);
+  mark_end(scanner, lexer);
+
+  if (lexer->lookahead == '*') {
+    if (!valid[COMMENT]) return false;
+    while (!at_line_end(lexer)) advance(lexer);
+    reset_instream(scanner);
+    return accept_here(scanner, lexer, COMMENT);
+  }
+
+  if (!is_blank(lexer->lookahead) && !at_line_end(lexer)) {
+    if (!valid[STATEMENT_START]) return false;
+    reset_instream(scanner);
+    return accept(lexer, STATEMENT_START);
+  }
+
+  bool has_text = continuation_follows(lexer);
+  if (has_text && valid[CONTINUATION_START] && !recovering) return accept(lexer, CONTINUATION_START);
+  if (has_text ? !valid[STATEMENT_START] : !valid[NULL_START]) return false;
+  reset_instream(scanner);
+  return accept(lexer, has_text ? STATEMENT_START : NULL_START);
+}
+
+// ---- blanks and ends of cards ----
+
+static bool scan_newline(Scanner *scanner, TSLexer *lexer, const bool *valid, bool recovering) {
+  if (lexer->eof(lexer)) {
+    scanner->column_72_set = false;
+    return valid[NEWLINE] && !recovering && accept_here(scanner, lexer, NEWLINE);
+  }
+  advance_newline(lexer);
+  mark_end(scanner, lexer);
+  bool continued = scanner->column_72_set;
+  scanner->column_72_set = false;
+  if (continued && valid[COMMENT_NEWLINE] && !recovering && next_card_continues(lexer, false)) {
+    return accept(lexer, COMMENT_NEWLINE);
+  }
+  return valid[NEWLINE] && accept(lexer, NEWLINE);
+}
+
+// Handles every token that can start with a blank, and whatever lies past
+// column 71.
+static bool scan_blank(Scanner *scanner, TSLexer *lexer, const bool *valid, uint32_t column, bool recovering) {
+  bool had_blank = false;
+
+  if (valid[BLANK]) {
+    // The blanks are the token itself, unless they turn out to end the card.
+    while (column < END_COLUMN && is_blank(lexer->lookahead)) {
+      advance(lexer);
+      column++;
+      had_blank = true;
+    }
+    if (had_blank && !at_card_end(lexer, column)) return accept_here(scanner, lexer, BLANK);
+  } else {
+    while (column < END_COLUMN && is_blank(lexer->lookahead)) {
+      skip(lexer);
+      column++;
+      had_blank = true;
+    }
+  }
+
+  if (!at_card_end(lexer, column)) {
+    bool rest = valid[REST_OF_CARD];
+    if (!rest && !(had_blank && valid[INLINE_COMMENT])) return false;
+    while (!at_card_end(lexer, column)) {
+      bool blank = is_blank(lexer->lookahead);
+      advance(lexer);
+      column++;
+      if (!blank) mark_end(scanner, lexer);
+    }
+    return accept(lexer, rest ? REST_OF_CARD : INLINE_COMMENT);
+  }
+
+  // Columns 72-80.
+  if (column == END_COLUMN && !at_line_end(lexer) && !is_blank(lexer->lookahead)) {
+    scanner->column_72_set = true;
+  }
+  while (is_blank(lexer->lookahead)) skip(lexer);
+  if (at_line_end(lexer)) return scan_newline(scanner, lexer, valid, recovering);
+
+  if (!valid[SEQUENCE_FIELD]) return false;
+  while (!at_line_end(lexer)) {
+    bool blank = is_blank(lexer->lookahead);
+    advance(lexer);
+    if (!blank) mark_end(scanner, lexer);
+  }
+  return accept(lexer, SEQUENCE_FIELD);
+}
+
+// ---- quoted strings ----
+
+static bool scan_string(Scanner *scanner, TSLexer *lexer, const bool *valid, uint32_t column) {
+  // The string is still open at the end of the card. Trailing blanks may have
+  // been stripped, so a short line counts as a full one.
+  if (at_card_end(lexer, column)) {
+    if (!valid[STRING_CONTINUATION]) return false;
+    advance_line(lexer);
+    if (lexer->lookahead != '/') return false;
+    advance(lexer);
+    if (lexer->lookahead != '/') return false;
+    advance(lexer);
+    if (!is_blank(lexer->lookahead)) return false;
+    column = 2;
+    while (column < STRING_RESUME_COLUMN && is_blank(lexer->lookahead)) {
+      advance(lexer);
+      column++;
+    }
+    return accept_here(scanner, lexer, STRING_CONTINUATION);
+  }
+
+  if (lexer->lookahead == '\'') {
+    advance(lexer);
+    column++;
+    mark_end(scanner, lexer);
+    if (column >= END_COLUMN || lexer->lookahead != '\'') return accept(lexer, QUOTE); // closing quote
+    advance(lexer);
+    return accept_here(scanner, lexer, ESCAPED_QUOTE);
+  }
+
+  bool has_content = false;
+  while (!at_card_end(lexer, column) && lexer->lookahead != '\'') {
+    if (lexer->lookahead == '&') {
+      mark_end(scanner, lexer);
+      advance(lexer);
+      column++;
+      if (is_symbol_start(lexer->lookahead) && column < END_COLUMN) {
+        if (has_content) return accept(lexer, STRING_CONTENT);
+        return accept_here(scanner, lexer, SYMBOL_START);
+      }
+      if (lexer->lookahead == '&' && column < END_COLUMN) { // && stands for &
+        advance(lexer);
+        column++;
+      }
+    } else {
+      advance(lexer);
+      column++;
+    }
+    has_content = true;
+  }
+  return accept_here(scanner, lexer, STRING_CONTENT);
+}
+
+// ---- parameter field ----
+
+static bool scan_comma(Scanner *scanner, TSLexer *lexer, const bool *valid, uint32_t column) {
+  advance(lexer);
+  column++;
+  mark_end(scanner, lexer);
+  if (!at_card_end(lexer, column) && !is_blank(lexer->lookahead)) {
+    return valid[COMMA] && accept(lexer, COMMA);
+  }
+  advance_line(lexer);
+  if (next_card_continues(lexer, true)) return valid[COMMA_CONTINUED] && accept(lexer, COMMA_CONTINUED);
+  return valid[COMMA_ALONE] && accept(lexer, COMMA_ALONE);
+}
+
+static bool scan_ampersand(Scanner *scanner, TSLexer *lexer, const bool *valid) {
+  advance(lexer);
+  if (lexer->lookahead == '&') {
+    if (!valid[TEMPORARY_DATASET]) return false;
+    advance(lexer);
+    // &&&SYM is && followed by a symbol.
+    while (is_name_char(lexer->lookahead)) advance(lexer);
+    return accept_here(scanner, lexer, TEMPORARY_DATASET);
+  }
+  if (!valid[SYMBOL_START] || !is_symbol_start(lexer->lookahead)) return false;
+  return accept_here(scanner, lexer, SYMBOL_START);
+}
+
+static bool scan_symbol_name(Scanner *scanner, TSLexer *lexer, uint32_t column) {
+  int length = 0;
+  while (length < MAX_SYMBOL_NAME && column < END_COLUMN && is_name_char(lexer->lookahead)) {
+    advance(lexer);
+    column++;
+    length++;
+  }
+  return length > 0 && accept_here(scanner, lexer, SYMBOL_NAME);
+}
+
+// &SYSNAME(1:2), as opposed to &LIB(MEMBER) or to text within a string
+static bool scan_symbol_substring(Scanner *scanner, TSLexer *lexer, const bool *valid) {
+  enum TokenType otherwise = valid[STRING_CONTENT] ? STRING_CONTENT : OPEN_PAREN;
+  bool has_colon = false;
+  advance(lexer);
+  mark_end(scanner, lexer);
+  while (iswdigit((wint_t)lexer->lookahead) || lexer->lookahead == '-' || lexer->lookahead == ':') {
+    if (lexer->lookahead == ':') has_colon = true;
+    advance(lexer);
+  }
+  if (!has_colon || lexer->lookahead != ')') return valid[otherwise] && accept(lexer, otherwise);
+  advance(lexer);
+  return accept_here(scanner, lexer, SYMBOL_SUBSTRING);
+}
+
+static bool scan_dlm_value(Scanner *scanner, TSLexer *lexer, uint32_t column) {
+  bool quoted = lexer->lookahead == '\'';
+  bool closed = !quoted;
+  uint8_t length = 0;
+  if (quoted) {
+    advance(lexer);
+    column++;
+  }
+  while (!at_card_end(lexer, column) && length < MAX_DELIMITER) {
+    int32_t c = lexer->lookahead;
+    if (!quoted && (is_blank(c) || c == ',' || c == ')')) break;
+    advance(lexer);
+    column++;
+    if (quoted && (c == '\'' || c == '&')) {
+      // Both are doubled inside quotes.
+      if (lexer->lookahead == c && column < END_COLUMN) {
+        advance(lexer);
+        column++;
+      } else if (c == '\'') {
+        closed = true;
+        break;
+      }
+    }
+    scanner->delimiter[length++] = c;
+  }
+  if (quoted && !closed && lexer->lookahead == '\'' && column < END_COLUMN) {
+    advance(lexer);
+    closed = true;
+  }
+  if (length == 0 || !closed) return false;
+  scanner->delimiter_length = length;
+  return accept_here(scanner, lexer, DLM_VALUE);
+}
+
+static bool scan_word(Scanner *scanner, TSLexer *lexer, const bool *valid, uint32_t column) {
+  int32_t prefix[4] = {0}; // enough to recognize the few words that matter
+  uint32_t length = 0;
+  uint32_t digits = 0;
+  bool is_backward_reference = false;
+
+  while (column < END_COLUMN && !lexer->eof(lexer) && is_word_char(lexer->lookahead)) {
+    int32_t c = lexer->lookahead;
+    if (length < 4) prefix[length] = c;
+    if (length == 1 && prefix[0] == '*' && c == '.') is_backward_reference = true;
+    if (c >= '0' && c <= '9') digits++;
+    advance(lexer);
+    column++;
+    length++;
+  }
+  if (length == 0) return false;
+  mark_end(scanner, lexer);
+
+  int32_t next = column < END_COLUMN ? lexer->lookahead : 0;
+
+  if (next == '=') {
+    bool is_dlm = length == 3 && prefix[0] == 'D' && prefix[1] == 'L' && prefix[2] == 'M';
+    if (is_dlm && valid[DLM_NAME]) return accept(lexer, DLM_NAME);
+    if (valid[PARAMETER_NAME]) return accept(lexer, PARAMETER_NAME);
+  }
+
+  if (valid[INSTREAM_STAR] && length == 1 && prefix[0] == '*') {
+    scanner->mode = MODE_STAR;
+    return accept(lexer, INSTREAM_STAR);
+  }
+  if (valid[INSTREAM_DATA_KEYWORD] && length == 4 && prefix[0] == 'D' && prefix[1] == 'A' && prefix[2] == 'T' &&
+      prefix[3] == 'A') {
+    scanner->mode = MODE_DATA;
+    return accept(lexer, INSTREAM_DATA_KEYWORD);
+  }
+
+  if (!valid[WORD]) return false;
+  if (length == 1 && prefix[0] == '*') return accept(lexer, ASTERISK);
+  if (is_backward_reference) return accept(lexer, BACKWARD_REFERENCE);
+  uint32_t sign = prefix[0] == '+' || prefix[0] == '-';
+  if (digits > 0 && digits + sign == length) return accept(lexer, NUMBER);
+  return accept(lexer, WORD);
+}
+
+static bool scan_name(Scanner *scanner, TSLexer *lexer, uint32_t column) {
+  bool has_name = false;
+  while (column < END_COLUMN && !lexer->eof(lexer) && is_word_char(lexer->lookahead)) {
+    advance(lexer);
+    column++;
+    has_name = true;
+  }
+  return has_name && accept_here(scanner, lexer, NAME);
+}
+
+static bool scan_xmit(Scanner *scanner, TSLexer *lexer) {
+  for (const char *c = "XMIT"; *c; c++) {
+    if (lexer->lookahead != *c) return false;
+    advance(lexer);
+  }
+  if (!is_blank(lexer->lookahead)) return false;
+  scanner->mode = MODE_DATA;
+  return accept_here(scanner, lexer, XMIT);
+}
+
+// ---- IF conditions ----
+
+static inline bool is_not_sign(int32_t c) { return c == 0xAC || c == '^' || c == '!'; }
+static inline bool is_comparison_char(int32_t c) { return c == '=' || c == '<' || c == '>'; }
+
+// Reads a word into `word`, cut to `size`, and returns its full length.
+static uint32_t read_condition_word(TSLexer *lexer, uint32_t column, char *word, uint32_t size) {
+  uint32_t length = 0;
+  while (column < END_COLUMN && (is_name_char(lexer->lookahead) || lexer->lookahead == '.' || lexer->lookahead == '_')) {
+    if (length + 1 < size) {
+      word[length] = lexer->lookahead < 0x80 ? (char)lexer->lookahead : '?';
+      word[length + 1] = 0;
+    }
+    advance(lexer);
+    column++;
+    length++;
+  }
+  return length;
+}
+
+static bool scan_condition_operand(Scanner *scanner, TSLexer *lexer, const bool *valid, uint32_t column) {
+  if (is_not_sign(lexer->lookahead)) {
+    advance(lexer);
+    return valid[NOT] && accept_here(scanner, lexer, NOT);
+  }
+  bool is_number = iswdigit((wint_t)lexer->lookahead);
+  char word[8] = "";
+  if (read_condition_word(lexer, column, word, sizeof(word)) == 0) return false;
+  if (is_number) return accept_here(scanner, lexer, NUMBER);
+  if (strcmp(word, "NOT") == 0) return valid[NOT] && accept_here(scanner, lexer, NOT);
+  if (strcmp(word, "AND") == 0 || strcmp(word, "OR") == 0 || strcmp(word, "THEN") == 0) return false;
+  return accept_here(scanner, lexer, CONDITION_NAME);
+}
+
+static bool scan_condition_operator(Scanner *scanner, TSLexer *lexer, const bool *valid, uint32_t column) {
+  int32_t first = lexer->lookahead;
+
+  if (is_comparison_char(first) || is_not_sign(first)) {
+    advance(lexer);
+    if (is_not_sign(first) && !is_comparison_char(lexer->lookahead)) {
+      // X'4F', the or sign, is displayed as ! in the French code pages.
+      return first == '!' && valid[OR] && accept_here(scanner, lexer, OR);
+    }
+    if (is_not_sign(first) || (first != '=' && lexer->lookahead == '=')) advance(lexer);
+    return valid[COMPARISON_OPERATOR] && accept_here(scanner, lexer, COMPARISON_OPERATOR);
+  }
+  if (first == '&' || first == '|') {
+    enum TokenType type = first == '&' ? AND : OR;
+    advance(lexer);
+    return valid[type] && accept_here(scanner, lexer, type);
+  }
+
+  static const struct {
+    const char *word;
+    enum TokenType type;
+  } OPERATORS[] = {
+    {"AND", AND},
+    {"OR", OR},
+    {"THEN", THEN},
+    {"EQ", COMPARISON_OPERATOR},
+    {"NE", COMPARISON_OPERATOR},
+    {"GT", COMPARISON_OPERATOR},
+    {"LT", COMPARISON_OPERATOR},
+    {"GE", COMPARISON_OPERATOR},
+    {"LE", COMPARISON_OPERATOR},
+    {"NG", COMPARISON_OPERATOR},
+    {"NL", COMPARISON_OPERATOR},
+  };
+  char word[8] = "";
+  read_condition_word(lexer, column, word, sizeof(word));
+  for (unsigned i = 0; i < sizeof(OPERATORS) / sizeof(OPERATORS[0]); i++) {
+    if (strcmp(word, OPERATORS[i].word) == 0) {
+      return valid[OPERATORS[i].type] && accept_here(scanner, lexer, OPERATORS[i].type);
+    }
+  }
+  return false;
+}
+
+static bool scan_punctuation(Scanner *scanner, TSLexer *lexer, const bool *valid) {
+  enum TokenType type;
+  switch (lexer->lookahead) {
+    case '(': type = OPEN_PAREN; break;
+    case ')': type = CLOSE_PAREN; break;
+    case '=': type = EQUALS; break;
+    case '\'': type = QUOTE; break;
+    default: return false;
+  }
+  if (!valid[type]) return false;
+  advance(lexer);
+  return accept_here(scanner, lexer, type);
+}
+
+// ---- entry points ----
+
+static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid) {
+  bool recovering = valid[ERROR_SENTINEL];
+  uint32_t column = lexer->get_column(lexer);
+
+  // While recovering, only look for the end of the card and the next one, so
+  // that an error stays confined to its statement.
+  if (recovering) {
+    if (column == 0 && scan_card_start(scanner, lexer, valid, true)) return true;
+    if (column > 0 && (at_card_end(lexer, column) || is_blank(lexer->lookahead))) {
+      return scan_blank(scanner, lexer, valid, column, true);
+    }
+    return false;
+  }
+
+  bool card_start = valid[STATEMENT_START] || valid[CONTINUATION_START] || valid[COMMENT] || valid[INSTREAM_DATA];
+  if (column == 0 && card_start) return scan_card_start(scanner, lexer, valid, false);
+
+  if (valid[STRING_CONTENT]) {
+    // Right after a symbol, its terminator comes first.
+    if (valid[SYMBOL_END] && column < END_COLUMN) {
+      if (lexer->lookahead == '.') {
+        advance(lexer);
+        return accept_here(scanner, lexer, SYMBOL_END);
+      }
+      if (valid[SYMBOL_SUBSTRING] && lexer->lookahead == '(') {
+        return scan_symbol_substring(scanner, lexer, valid);
+      }
+    }
+    return scan_string(scanner, lexer, valid, column);
+  }
+
+  if (at_card_end(lexer, column) || is_blank(lexer->lookahead) || valid[REST_OF_CARD]) {
+    return scan_blank(scanner, lexer, valid, column, false);
+  }
+
+  if (valid[SYMBOL_NAME]) return scan_symbol_name(scanner, lexer, column);
+  if (valid[SYMBOL_END] && lexer->lookahead == '.') {
+    advance(lexer);
+    return accept_here(scanner, lexer, SYMBOL_END);
+  }
+  if (valid[SYMBOL_SUBSTRING] && lexer->lookahead == '(') return scan_symbol_substring(scanner, lexer, valid);
+  if (valid[NAME]) return scan_name(scanner, lexer, column);
+  if (valid[XMIT]) return scan_xmit(scanner, lexer);
+  if (valid[DLM_VALUE]) return scan_dlm_value(scanner, lexer, column);
+  if (scan_punctuation(scanner, lexer, valid)) return true;
+  if (valid[CONDITION_NAME] && lexer->lookahead != '&') return scan_condition_operand(scanner, lexer, valid, column);
+  if (valid[COMPARISON_OPERATOR]) return scan_condition_operator(scanner, lexer, valid, column);
+  if (lexer->lookahead == ',') return scan_comma(scanner, lexer, valid, column);
+  if (lexer->lookahead == '&') return scan_ampersand(scanner, lexer, valid);
+  if (valid[WORD] || valid[PARAMETER_NAME]) return scan_word(scanner, lexer, valid, column);
+  return false;
+}
+
+void *tree_sitter_jcl_external_scanner_create(void) { return ts_calloc(1, sizeof(Scanner)); }
+
+void tree_sitter_jcl_external_scanner_destroy(void *payload) { ts_free(payload); }
+
+unsigned tree_sitter_jcl_external_scanner_serialize(void *payload, char *buffer) {
+  Scanner *scanner = payload;
+  unsigned size = 0;
+  buffer[size++] = (char)scanner->mode;
+  buffer[size++] = (char)scanner->column_72_set;
+  buffer[size++] = (char)scanner->end_column;
+  buffer[size++] = (char)scanner->delimiter_length;
+  unsigned bytes = scanner->delimiter_length * sizeof(int32_t);
+  memcpy(buffer + size, scanner->delimiter, bytes);
+  return size + bytes;
+}
+
+void tree_sitter_jcl_external_scanner_deserialize(void *payload, const char *buffer, unsigned length) {
+  Scanner *scanner = payload;
+  memset(scanner, 0, sizeof(Scanner));
+  if (length < 4) return;
+  scanner->mode = (uint8_t)buffer[0];
+  scanner->column_72_set = buffer[1] != 0;
+  scanner->end_column = (uint8_t)buffer[2];
+  scanner->delimiter_length = (uint8_t)buffer[3];
+  memcpy(scanner->delimiter, buffer + 4, scanner->delimiter_length * sizeof(int32_t));
+}
+
+bool tree_sitter_jcl_external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols) {
+  return scan(payload, lexer, valid_symbols);
+}

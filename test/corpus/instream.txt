@@ -1,0 +1,289 @@
+====================
+DD * ended by a delimiter
+====================
+//I DD *
+ one
+
+ two
+/*
+//A JOB
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (asterisk))
+    (instream_data)
+    (delimiter))
+  (job_statement
+    (name)))
+
+====================
+DD * ended by a statement
+====================
+//I DD *
+ one
+//* comment
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (asterisk))
+    (instream_data))
+  (comment_statement
+    (comment)))
+
+====================
+DD * ended by a JES2 statement
+====================
+//I DD *
+one
+/*ROUTE PRINT X
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (asterisk))
+    (instream_data))
+  (jes2_statement
+    (jes2_operation)
+    (jes2_parameters)))
+
+====================
+DD * without data
+====================
+//I DD *
+/*
+//I DD *
+//A JOB
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (asterisk))
+    (delimiter))
+  (dd_statement
+    (name)
+    (parameters
+      (asterisk)))
+  (job_statement
+    (name)))
+
+====================
+DD * parameter is not in-stream data when dotted
+====================
+//I DD DSN=*.A
+//S DD SYSOUT=*
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (backward_reference))))
+  (dd_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (asterisk)))))
+
+====================
+DD DATA holds JCL
+====================
+//I DD DATA
+//A JOB
+//* c
+/*
+//A JOB
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters)
+    (instream_data)
+    (delimiter))
+  (job_statement
+    (name)))
+
+====================
+DATACLAS is not DATA
+====================
+//I DD DATACLAS=X
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word)))))
+
+====================
+DLM overrides both terminators
+====================
+//I DD *,DLM=@@
+//A JOB
+/*
+@
+@@
+//A JOB
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (asterisk)
+      (keyword_parameter
+        (parameter_name)
+        (delimiter_value)))
+    (instream_data)
+    (delimiter))
+  (job_statement
+    (name)))
+
+====================
+DLM quoted, doubled and long
+====================
+//I DD DATA,DLM='&&'''
+/*
+&'
+//I DD *,DLM=ENDOFDATA
+END
+ENDOFDATA
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (delimiter_value)))
+    (instream_data)
+    (delimiter))
+  (dd_statement
+    (name)
+    (parameters
+      (asterisk)
+      (keyword_parameter
+        (parameter_name)
+        (delimiter_value)))
+    (instream_data)
+    (delimiter)))
+
+====================
+DLM on a continuation card
+====================
+//I DD *,LRECL=80,
+//  DLM=ZZ
+/*
+ZZ   comment
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (asterisk)
+      (keyword_parameter
+        (parameter_name)
+        (number))
+      (keyword_parameter
+        (parameter_name)
+        (delimiter_value)))
+    (instream_data)
+    (delimiter)
+    (inline_comment)))
+
+====================
+Data running to the end of file
+====================
+//I DD *
+abc
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (asterisk))
+    (instream_data)))
+
+====================
+XMIT
+====================
+//X XMIT DEST=N1,DLM=AA
+//A JOB
+AA
+//Y XMIT DEST=N2
+//A JOB
+/*
+
+---
+
+(source_file
+  (xmit_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (keyword_parameter
+        (parameter_name)
+        (delimiter_value)))
+    (instream_data)
+    (delimiter))
+  (xmit_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word)))
+    (instream_data)
+    (delimiter)))
+
+====================
+Data without DD
+====================
+//S EXEC A
+ SORT X
+/*
+//T EXEC B
+
+---
+
+(source_file
+  (exec_statement
+    (name)
+    (parameters
+      (word)))
+  (implicit_sysin
+    (instream_data)
+    (delimiter))
+  (exec_statement
+    (name)
+    (parameters
+      (word))))

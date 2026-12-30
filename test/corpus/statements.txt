@@ -1,0 +1,168 @@
+====================
+Minimal job
+====================
+//A JOB
+//B EXEC PGM=IEFBR14
+//
+---
+
+(source_file
+  (job_statement
+    (name))
+  (exec_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))))
+  (null_statement))
+
+====================
+No newline after the last statement
+====================
+//A EXEC PROCA
+---
+
+(source_file
+  (exec_statement
+    (name)
+    (parameters
+      (word))))
+
+====================
+Comment and JES2 statements
+====================
+//* comment   // not a statement
+/*JOBPARM SYSAFF=*
+/*$SI1-5
+
+---
+
+(source_file
+  (comment_statement
+    (comment))
+  (jes2_statement
+    (jes2_operation)
+    (jes2_parameters))
+  (jes2_statement
+    (jes2_operation)
+    (jes2_parameters)))
+
+====================
+Bare statements with comments
+====================
+// ELSE   otherwise
+// ENDIF
+//P PEND done
+
+---
+
+(source_file
+  (else_statement
+    (inline_comment))
+  (endif_statement)
+  (pend_statement
+    (name)
+    (inline_comment)))
+
+====================
+Operator command
+====================
+// F CICS,'CEMT I TASK'   hello
+//C COMMAND 'D A,L'
+
+---
+
+(source_file
+  (operator_command
+    (command_name)
+    (parameters
+      (word)
+      (string
+        (string_content)))
+    (inline_comment))
+  (command_statement
+    (name)
+    (parameters
+      (string
+        (string_content)))))
+
+====================
+Operators are only matched as whole words
+====================
+//A DDX B
+
+---
+
+(source_file
+  (operator_command
+    (name)
+    (command_name)
+    (parameters
+      (word))))
+
+====================
+SET with empty value
+====================
+// SET A=,B=X
+
+---
+
+(source_file
+  (set_statement
+    (parameters
+      (keyword_parameter
+        (parameter_name))
+      (keyword_parameter
+        (parameter_name)
+        (word)))))
+
+====================
+Null statement followed by blanks
+====================
+//      
+//A JOB
+
+---
+
+(source_file
+  (null_statement)
+  (job_statement
+    (name)))
+
+====================
+Job group
+====================
+//G JOBGROUP
+//J GJOB
+// AFTER NAME=X
+//G ENDGROUP
+
+---
+
+(source_file
+  (jobgroup_statement
+    (name))
+  (gjob_statement
+    (name))
+  (after_statement
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))))
+  (endgroup_statement
+    (name)))
+
+====================
+Blank lines and transfer EOF mark
+====================
+//A JOB
+
+
+
+
+---
+
+(source_file
+  (job_statement
+    (name)))

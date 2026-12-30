@@ -1,0 +1,11 @@
+====================
+Error stays confined to its statement
+:error
+====================
+//J JOB A
+//D DD DSN=(A
+//E DD DUMMY
+
+---
+
+(source_file)

@@ -1,0 +1,202 @@
+====================
+Continuation with comments
+====================
+//D DD DSN=A,     first
+//* between
+//   DISP=(NEW,
+//   PASS)    last
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (inline_comment)
+      (comment_statement
+        (comment))
+      (keyword_parameter
+        (parameter_name)
+        (parameter_list
+          (word)
+          (word))))
+    (inline_comment)))
+
+====================
+Continuation interrupted at column 71
+====================
+//S EXEC PGM=X,PARM='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+//             B'
+
+---
+
+(source_file
+  (exec_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (keyword_parameter
+        (parameter_name)
+        (string
+          (string_content)
+          (string_content))))))
+
+====================
+Continued string whose trailing blanks were stripped
+====================
+//S EXEC PGM=X,PARM='ABC
+//             DEF'
+
+---
+
+(source_file
+  (exec_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (keyword_parameter
+        (parameter_name)
+        (string
+          (string_content)
+          (string_content))))))
+
+====================
+Continued string keeps blanks from column 16
+====================
+//S EXEC PGM=X,PARM='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+//               B'
+
+---
+
+(source_file
+  (exec_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (keyword_parameter
+        (parameter_name)
+        (string
+          (string_content)
+          (string_content))))))
+
+====================
+Sequence numbers
+====================
+//D DD DSN=A,                                                           00010000
+// DISP=SHR                                                             00020000
+//                                                                      00030000
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (sequence_field)
+      (keyword_parameter
+        (parameter_name)
+        (word)))
+    (sequence_field))
+  (null_statement
+    (sequence_field)))
+
+====================
+Field running up to column 71
+====================
+//D DD DSN=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAX00010000
+//E DD DUMMY
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word)))
+    (sequence_field))
+  (dd_statement
+    (name)
+    (parameters
+      (word))))
+
+====================
+Comment continued through column 72
+====================
+//D DD DUMMY  text                                                     X
+//  DD more text
+//E DD DUMMY
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (word))
+    (inline_comment)
+    (sequence_field)
+    (inline_comment))
+  (dd_statement
+    (name)
+    (parameters
+      (word))))
+
+====================
+Comment not continued without column 72
+====================
+//D DD DUMMY  text
+//  DD DUMMY
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (word))
+    (inline_comment))
+  (dd_statement
+    (parameters
+      (word))))
+
+====================
+CRLF line ends
+====================
+//D DD DSN=A,
+//  DISP=SHR
+//I DD *
+DATA
+/*
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (keyword_parameter
+        (parameter_name)
+        (word))))
+  (dd_statement
+    (name)
+    (parameters
+      (asterisk))
+    (instream_data)
+    (delimiter)))

@@ -1,0 +1,204 @@
+====================
+Positional, null and nested parameters
+====================
+//J JOB (1234,,X),,CLASS=A
+//D DD DISP=(,CATLG),VOL=SER=(A,B)
+
+---
+
+(source_file
+  (job_statement
+    (name)
+    (parameters
+      (parameter_list
+        (number)
+        (word))
+      (keyword_parameter
+        (parameter_name)
+        (word))))
+  (dd_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (parameter_list
+          (word)))
+      (keyword_parameter
+        (parameter_name)
+        (keyword_parameter
+          (parameter_name)
+          (parameter_list
+            (word)
+            (word)))))))
+
+====================
+Data set names
+====================
+//D DD DSN=A.B(MEM)
+//D DD DSN=A.G(+1)
+//D DD DSN=&&T(M)
+//D DD DSN=*.S.D
+//D DD DSN='/a b'
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (member_reference
+          (word)
+          (word)))))
+  (dd_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (member_reference
+          (word)
+          (number)))))
+  (dd_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (member_reference
+          (temporary_dataset)
+          (word)))))
+  (dd_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (backward_reference))))
+  (dd_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (string
+          (string_content))))))
+
+====================
+Symbols
+====================
+//D DD DSN=&A..B&C.D&E(&F),UNIT=&SYSNAME(1:2)
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (member_reference
+          (concatenation
+            (symbol
+              (symbol_name))
+            (word)
+            (symbol
+              (symbol_name))
+            (word)
+            (symbol
+              (symbol_name)))
+          (symbol
+            (symbol_name))))
+      (keyword_parameter
+        (parameter_name)
+        (symbol
+          (symbol_name)
+          (symbol_substring))))))
+
+====================
+Strings
+====================
+//S EXEC PGM=X,PARM=''
+//S EXEC PGM=X,PARM='''A''&&B&C.D& E'
+
+---
+
+(source_file
+  (exec_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (keyword_parameter
+        (parameter_name)
+        (string))))
+  (exec_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (keyword_parameter
+        (parameter_name)
+        (string
+          (escaped_quote)
+          (string_content)
+          (escaped_quote)
+          (string_content)
+          (symbol
+            (symbol_name))
+          (string_content))))))
+
+====================
+Dotted parameter name
+====================
+//S EXEC P,PARM.STEP='X',COND.STEP=EVEN
+
+---
+
+(source_file
+  (exec_statement
+    (name)
+    (parameters
+      (word)
+      (keyword_parameter
+        (parameter_name)
+        (string
+          (string_content)))
+      (keyword_parameter
+        (parameter_name)
+        (word)))))
+
+====================
+Comma standing for absent parameters
+====================
+//P PROC ,   a comment
+//S EXEC A
+
+---
+
+(source_file
+  (proc_statement
+    (name)
+    (parameters)
+    (inline_comment))
+  (exec_statement
+    (name)
+    (parameters
+      (word))))
+
+====================
+French and German national characters
+====================
+//£à DD DSN=à.£B,UNIT=§X
+
+---
+
+(source_file
+  (dd_statement
+    (name)
+    (parameters
+      (keyword_parameter
+        (parameter_name)
+        (word))
+      (keyword_parameter
+        (parameter_name)
+        (word)))))

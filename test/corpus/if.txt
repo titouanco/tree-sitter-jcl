@@ -1,0 +1,131 @@
+====================
+Symbols and precedence
+====================
+// IF (A.RC > 4 | B.P.RC=0 & ABEND) THEN  comment
+// ENDIF
+
+---
+
+(source_file
+  (if_statement
+    (parenthesized_expression
+      (binary_expression
+        (binary_expression
+          (condition_name)
+          (comparison_operator)
+          (number))
+        (logical_operator)
+        (binary_expression
+          (binary_expression
+            (condition_name)
+            (comparison_operator)
+            (number))
+          (logical_operator)
+          (condition_name))))
+    (inline_comment))
+  (endif_statement))
+
+====================
+Keywords
+====================
+// IF NOT ABEND AND (S.RUN = TRUE OR ABENDCC EQ U0100) THEN
+
+---
+
+(source_file
+  (if_statement
+    (binary_expression
+      (not_expression
+        (logical_operator)
+        (condition_name))
+      (logical_operator)
+      (parenthesized_expression
+        (binary_expression
+          (binary_expression
+            (condition_name)
+            (comparison_operator)
+            (condition_name))
+          (logical_operator)
+          (binary_expression
+            (condition_name)
+            (comparison_operator)
+            (condition_name)))))))
+
+====================
+Continued condition
+====================
+// IF (A.RC = 0 &
+//* c
+//   B.RC = 0)
+//   THEN
+
+---
+
+(source_file
+  (if_statement
+    (parenthesized_expression
+      (binary_expression
+        (binary_expression
+          (condition_name)
+          (comparison_operator)
+          (number))
+        (logical_operator)
+        (comment_statement
+          (comment))
+        (binary_expression
+          (condition_name)
+          (comparison_operator)
+          (number))))))
+
+====================
+Not signs across code pages
+====================
+// IF ¬ABEND & RC ¬= 0 THEN
+// IF ^(RC ^= 0) ! !ABEND THEN
+
+---
+
+(source_file
+  (if_statement
+    (binary_expression
+      (not_expression
+        (logical_operator)
+        (condition_name))
+      (logical_operator)
+      (binary_expression
+        (condition_name)
+        (comparison_operator)
+        (number))))
+  (if_statement
+    (binary_expression
+      (not_expression
+        (logical_operator)
+        (parenthesized_expression
+          (binary_expression
+            (condition_name)
+            (comparison_operator)
+            (number))))
+      (logical_operator)
+      (not_expression
+        (logical_operator)
+        (condition_name)))))
+
+====================
+Names starting with an operator
+====================
+// IF ORDER.RC = 0 THEN
+// IF NOTE.RC = 0 THEN
+
+---
+
+(source_file
+  (if_statement
+    (binary_expression
+      (condition_name)
+      (comparison_operator)
+      (number)))
+  (if_statement
+    (binary_expression
+      (condition_name)
+      (comparison_operator)
+      (number))))
